@@ -54,8 +54,21 @@ jest.mock('../watches/components/feature_settings_link', () => ({
   FeatureSettingsLink: () => <a href="/settings">{'Feature settings'}</a>,
 }));
 jest.mock('./demo_configuration', () => ({
-  DemoConfiguration: ({ variant, onBack }: { variant: string; onBack: () => void }) => (
-    <button type="button" data-test-subj={`configuration-${variant}`} onClick={onBack}>
+  DemoConfiguration: ({
+    variant,
+    onBack,
+    focusRuleId,
+  }: {
+    variant: string;
+    onBack: () => void;
+    focusRuleId?: string;
+  }) => (
+    <button
+      type="button"
+      data-test-subj={`configuration-${variant}`}
+      data-focus-rule-id={focusRuleId}
+      onClick={onBack}
+    >
       {'Back to investigations'}
     </button>
   ),
@@ -71,11 +84,11 @@ const saveSelection = (ruleIds: string[]) =>
     rules: [...DEMO_DETECTION_RULES],
   });
 
-const renderPage = (path: string, state?: { view: 'home' }) =>
+const renderPage = (path: string, state?: { view: 'home' }, search?: string) =>
   render(
     <EuiProvider>
       <I18nProvider>
-        <MemoryRouter initialEntries={[{ pathname: path, state }]}>
+        <MemoryRouter initialEntries={[{ pathname: path, state, search }]}>
           <Route path={['/poc', '/watches/:page']} component={DemoPage} />
           <Route
             path="*"
@@ -189,6 +202,22 @@ describe('DemoPage setup flows', () => {
     await goToSetup();
     expect(screen.getByTestId('alertZeroPocNextSetupStart')).toBeDisabled();
     expect(screen.getByTestId('alertZeroPocNextNoRules')).toBeInTheDocument();
+  });
+
+  it('hands the rule in the URL to the redesigned Configuration only', () => {
+    const { unmount } = renderPage(
+      '/watches/configuration-preview-next',
+      undefined,
+      '?ruleId=rule%201'
+    );
+    expect(screen.getByTestId('configuration-next')).toHaveAttribute(
+      'data-focus-rule-id',
+      'rule 1'
+    );
+    unmount();
+
+    renderPage('/watches/configuration-preview', undefined, '?ruleId=rule%201');
+    expect(screen.getByTestId('configuration-current')).not.toHaveAttribute('data-focus-rule-id');
   });
 
   it('returns from the current Configuration preview to the investigations', async () => {

@@ -25,6 +25,7 @@ import {
   EuiTitle,
   useEuiTheme,
 } from '@elastic/eui';
+import { KbnInfoCallout } from '@kbn/ui-callout';
 import { FeatureSettingsLink } from '../watches/components/feature_settings_link';
 import type {
   DemoAlertInvestigationConfig,
@@ -93,6 +94,9 @@ const copy = {
   manage: i18n.translate('xpack.alertzero.poc.next.rules.manage', {
     defaultMessage: 'Manage rules',
   }),
+  focusDisabled: i18n.translate('xpack.alertzero.poc.next.rules.focusDisabled', {
+    defaultMessage: 'This rule is disabled. Enable it in Detection rules before selecting it.',
+  }),
   choose: i18n.translate('xpack.alertzero.poc.next.rules.choose', {
     defaultMessage: 'Choose rules',
   }),
@@ -101,6 +105,9 @@ const copy = {
   }),
   disabled: i18n.translate('xpack.alertzero.poc.next.rules.disabled', {
     defaultMessage: 'Disabled',
+  }),
+  fromRulePage: i18n.translate('xpack.alertzero.poc.next.rules.fromRulePage', {
+    defaultMessage: 'From the rule page',
   }),
   review: i18n.translate('xpack.alertzero.poc.next.rules.review', { defaultMessage: 'Review' }),
   dismiss: i18n.translate('xpack.alertzero.poc.next.rules.dismiss', { defaultMessage: 'Dismiss' }),
@@ -231,6 +238,8 @@ export interface DemoConfigurationNextProps {
   basePath: string;
   getRuleHref: (ruleId: string) => string;
   onNavigate: (href: string) => void;
+  /** The rule the customer arrived from; shown first when selected, or offered for selection when not. */
+  focusRuleId?: string;
   onChangeScope: (next: DemoAlertInvestigationConfig) => void;
   onChangeModels: (next: DemoModelAssignments) => void;
   onViewUsage?: () => void;
@@ -246,6 +255,7 @@ export const DemoConfigurationNext: React.FC<DemoConfigurationNextProps> = ({
   basePath,
   getRuleHref,
   onNavigate,
+  focusRuleId,
   onChangeScope,
   onChangeModels,
   onViewUsage,
@@ -253,6 +263,11 @@ export const DemoConfigurationNext: React.FC<DemoConfigurationNextProps> = ({
 }) => {
   const { euiTheme } = useEuiTheme();
   const [manager, setManager] = useState<DemoRulesManagerFilter | undefined>();
+  const [managerQuery, setManagerQuery] = useState('');
+  const closeManager = () => {
+    setManager(undefined);
+    setManagerQuery('');
+  };
   const [isModelPickerOpen, setIsModelPickerOpen] = useState(false);
   // Until the customer reviews once, every rule outside the sample "recently added" set counts as seen.
   const [reviewedRuleIds, setReviewedRuleIds] = useState<readonly string[] | undefined>(() =>
@@ -271,6 +286,15 @@ export const DemoConfigurationNext: React.FC<DemoConfigurationNextProps> = ({
     hasUncountedRules,
   } = useMemo(() => getDemoSelectionSummary(scope, rules), [rules, scope]);
   const disabledSelectedCount = selectedRules.length - activeRules.length;
+  // An id that matches no known rule is ignored, so a stale link shows the page as usual.
+  const focusRule = focusRuleId ? rules.find(({ id }) => id === focusRuleId) : undefined;
+  const isFocusRuleSelected =
+    focusRule !== undefined && selectedRules.some(({ id }) => id === focusRule.id);
+  const visibleSelectedRules = (
+    focusRule && isFocusRuleSelected
+      ? [focusRule, ...selectedRules.filter(({ id }) => id !== focusRule.id)]
+      : selectedRules
+  ).slice(0, VISIBLE_SELECTED_RULES);
   const rulesToReview = useMemo(
     () =>
       getRulesToReview(
@@ -417,6 +441,30 @@ export const DemoConfigurationNext: React.FC<DemoConfigurationNextProps> = ({
         </EuiFlexItem>
       )}
 
+      {focusRule && !isFocusRuleSelected ? (
+        <EuiFlexItem grow={false}>
+          <KbnInfoCallout
+            size="s"
+            title={i18n.translate('xpack.alertzero.poc.next.rules.focusNotSelected', {
+              defaultMessage: '"{rule}" does not send alerts to AlertZero',
+              values: { rule: focusRule.label },
+            })}
+            text={focusRule.enabled ? undefined : copy.focusDisabled}
+            actionProps={{
+              primary: {
+                children: copy.choose,
+                onClick: () => {
+                  setManagerQuery(focusRule.label);
+                  setManager('all');
+                },
+                'data-test-subj': 'alertZeroPocNextFocusRuleChoose',
+              },
+            }}
+            data-test-subj="alertZeroPocNextFocusRuleNotSelected"
+          />
+        </EuiFlexItem>
+      ) : null}
+
       <EuiFlexItem grow={false}>
         <EuiPanel
           hasBorder
@@ -458,7 +506,7 @@ export const DemoConfigurationNext: React.FC<DemoConfigurationNextProps> = ({
           <div css={panelBody}>
             {hasSelection ? (
               <>
-                {selectedRules.slice(0, VISIBLE_SELECTED_RULES).map((rule) => (
+                {visibleSelectedRules.map((rule) => (
                   <EuiFlexGroup
                     key={rule.id}
                     alignItems="center"
@@ -485,6 +533,17 @@ export const DemoConfigurationNext: React.FC<DemoConfigurationNextProps> = ({
                         ) : (
                           rule.label
                         )}
+                        {rule.id === focusRule?.id ? (
+                          <>
+                            {' '}
+                            <EuiBadge
+                              color="hollow"
+                              data-test-subj="alertZeroPocNextFocusRuleBadge"
+                            >
+                              {copy.fromRulePage}
+                            </EuiBadge>
+                          </>
+                        ) : null}
                       </EuiText>
                     </EuiFlexItem>
                     <EuiFlexItem grow={false}>
@@ -690,8 +749,9 @@ export const DemoConfigurationNext: React.FC<DemoConfigurationNextProps> = ({
           selectedRuleIds={selectedScope.ruleIds}
           newRuleIds={isSetup ? [] : rulesToReview.map(({ id }) => id)}
           initialFilter={manager}
+          initialQuery={managerQuery}
           applyHelp={isSetup ? copy.setupApplyHelp : undefined}
-          onClose={() => setManager(undefined)}
+          onClose={closeManager}
           onApply={(ruleIds) => {
             onChangeScope({ ...selectedScope, mode: 'selected', ruleIds });
             if (manager === 'new') {
@@ -702,7 +762,7 @@ export const DemoConfigurationNext: React.FC<DemoConfigurationNextProps> = ({
               writeReviewedRuleIds(window.localStorage, basePath, seen);
               setReviewedRuleIds(seen);
             }
-            setManager(undefined);
+            closeManager();
           }}
         />
       ) : null}

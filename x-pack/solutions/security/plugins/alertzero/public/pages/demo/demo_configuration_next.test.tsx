@@ -275,6 +275,115 @@ describe('DemoConfigurationNext', () => {
     expect(screen.queryByText(/Detection rules/)).not.toBeInTheDocument();
   });
 
+  describe('arriving from a rule page', () => {
+    const manyRules: DemoAlertInvestigationRule[] = [
+      ...[60, 50, 40, 30, 20, 10].map((alertsLast24h) => ({
+        id: `busy-${alertsLast24h}`,
+        label: `Busy rule ${alertsLast24h}`,
+        enabled: true,
+        alertsLast24h,
+      })),
+      {
+        id: 'native',
+        label: 'Native rule',
+        enabled: true,
+        alertsLast24h: 0,
+        source: 'detection_rules',
+      },
+    ];
+    const selectedRowIds = () =>
+      within(screen.getByTestId('alertZeroPocNextRules'))
+        .getAllByTestId(/^alertZeroPocNextSelectedRule-/)
+        .map((row) => row.getAttribute('data-test-subj'));
+
+    it('shows the selected rule first, marked as coming from the rule page', () => {
+      renderNext({
+        scope: scopeWith({ ruleIds: ['quiet', 'noisy', 'steady'] }),
+        focusRuleId: 'quiet',
+      });
+
+      expect(selectedRowIds()).toEqual([
+        'alertZeroPocNextSelectedRule-quiet',
+        'alertZeroPocNextSelectedRule-noisy',
+        'alertZeroPocNextSelectedRule-steady',
+      ]);
+      expect(
+        within(screen.getByTestId('alertZeroPocNextSelectedRule-quiet')).getByTestId(
+          'alertZeroPocNextFocusRuleBadge'
+        )
+      ).toHaveTextContent('From the rule page');
+      expect(screen.getAllByTestId('alertZeroPocNextFocusRuleBadge')).toHaveLength(1);
+      expect(screen.queryByTestId('alertZeroPocNextFocusRuleNotSelected')).not.toBeInTheDocument();
+    });
+
+    it('brings the rule into view when it falls outside the first five, keeping the count', () => {
+      renderNext({
+        rules: manyRules,
+        scope: scopeWith({ ruleIds: manyRules.map(({ id }) => id) }),
+        focusRuleId: 'native',
+      });
+
+      expect(selectedRowIds()).toEqual([
+        'alertZeroPocNextSelectedRule-native',
+        'alertZeroPocNextSelectedRule-busy-60',
+        'alertZeroPocNextSelectedRule-busy-50',
+        'alertZeroPocNextSelectedRule-busy-40',
+        'alertZeroPocNextSelectedRule-busy-30',
+      ]);
+      expect(screen.getByTestId('alertZeroPocNextMoreRules')).toHaveTextContent('and 2 more');
+    });
+
+    it('says when the rule it came from is disabled', () => {
+      renderNext({ scope: scopeWith({ ruleIds: ['noisy'] }), focusRuleId: 'off' });
+
+      const callout = screen.getByTestId('alertZeroPocNextFocusRuleNotSelected');
+      expect(callout).toHaveTextContent('"Disabled rule" does not send alerts to AlertZero');
+      expect(callout).toHaveTextContent(
+        'This rule is disabled. Enable it in Detection rules before selecting it.'
+      );
+    });
+
+    it('says a known rule is not selected and opens the picker searching for it', async () => {
+      const { onChangeScope } = renderNext({
+        scope: scopeWith({ ruleIds: ['noisy'] }),
+        focusRuleId: 'native',
+      });
+
+      expect(screen.getByTestId('alertZeroPocNextFocusRuleNotSelected')).toHaveTextContent(
+        '"Native rule" does not send alerts to AlertZero'
+      );
+      expect(screen.queryByTestId('alertZeroPocNextFocusRuleBadge')).not.toBeInTheDocument();
+
+      await userEvent.click(screen.getByTestId('alertZeroPocNextFocusRuleChoose'));
+
+      const manager = screen.getByTestId('alertZeroPocNextRulesManager');
+      expect(within(manager).getByTestId('alertZeroPocNextRulesSearch')).toHaveValue('Native rule');
+      const rowLabels = within(manager)
+        .getAllByRole('row')
+        .slice(1)
+        .map((row) => row.textContent);
+      expect(rowLabels).toHaveLength(1);
+      expect(rowLabels[0]).toContain('Native rule');
+      expect(onChangeScope).not.toHaveBeenCalled();
+
+      // Opening the picker another way afterwards starts with no search.
+      await userEvent.click(within(manager).getByTestId('alertZeroPocNextRulesCancel'));
+      await userEvent.click(screen.getByTestId('alertZeroPocNextManageRules'));
+      expect(screen.getByTestId('alertZeroPocNextRulesSearch')).toHaveValue('');
+    });
+
+    it('shows nothing special for a rule id it does not know', () => {
+      renderNext({ scope: scopeWith({ ruleIds: ['noisy', 'quiet'] }), focusRuleId: 'missing' });
+
+      expect(screen.queryByTestId('alertZeroPocNextFocusRuleNotSelected')).not.toBeInTheDocument();
+      expect(screen.queryByTestId('alertZeroPocNextFocusRuleBadge')).not.toBeInTheDocument();
+      expect(selectedRowIds()).toEqual([
+        'alertZeroPocNextSelectedRule-noisy',
+        'alertZeroPocNextSelectedRule-quiet',
+      ]);
+    });
+  });
+
   it('offers the way forward to investigations and usage', async () => {
     const { onViewInvestigations, onViewUsage } = renderNext();
 

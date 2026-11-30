@@ -123,6 +123,8 @@ export const DemoRulesManager: React.FC<{
   selectedRuleIds: readonly string[];
   newRuleIds?: readonly string[];
   initialFilter?: DemoRulesManagerFilter;
+  /** Opens the picker already searching for this text. */
+  initialQuery?: string;
   /** Says what the customer does after applying; defaults to saving the configuration. */
   applyHelp?: string;
   onApply: (ruleIds: string[]) => void;
@@ -132,6 +134,7 @@ export const DemoRulesManager: React.FC<{
   selectedRuleIds,
   newRuleIds = [],
   initialFilter = 'all',
+  initialQuery = '',
   applyHelp = copy.applyHelp,
   onApply,
   onClose,
@@ -141,7 +144,7 @@ export const DemoRulesManager: React.FC<{
   const [selectedIds, setSelectedIds] = useState<string[]>(() =>
     rules.filter(({ id }) => selectedRuleIds.includes(id)).map(({ id }) => id)
   );
-  const [search, setSearch] = useState('');
+  const [search, setSearch] = useState(initialQuery);
   const [filter, setFilter] = useState<DemoRulesManagerFilter>(initialFilter);
   // Membership filters use the selection at the time they were chosen, so rows stay put while editing.
   const [filterSelection, setFilterSelection] = useState<readonly string[]>(selectedIds);
@@ -259,6 +262,7 @@ export const DemoRulesManager: React.FC<{
               value={search}
               placeholder={copy.search}
               aria-label={copy.search}
+              data-test-subj="alertZeroPocNextRulesSearch"
               onChange={({ target }) => {
                 setSearch(target.value);
                 setPageIndex(0);

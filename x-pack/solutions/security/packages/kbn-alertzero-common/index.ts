@@ -14,9 +14,11 @@
  */
 
 export {
+  ALERTZERO_PREVIEW_CHANGE_EVENT,
   createAlertZeroPreviewState,
   getAlertZeroPreviewStorageKey,
   readAlertZeroPreviewState,
+  registerAlertZeroPreviewRule,
   updateAlertZeroPreviewRule,
   writeAlertZeroPreviewState,
 } from './configuration_preview';

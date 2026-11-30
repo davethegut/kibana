@@ -9,6 +9,7 @@ import { useCallback, useEffect, useState } from 'react';
 import {
   createAlertZeroPreviewState,
   readAlertZeroPreviewState,
+  registerAlertZeroPreviewRule,
   updateAlertZeroPreviewRule,
   writeAlertZeroPreviewState,
 } from '@kbn/alertzero-common';
@@ -41,6 +42,19 @@ const loadState = (basePath: string): AlertZeroPreviewState => {
   }
 };
 
+// Makes the rule known to AlertZero Configuration without selecting it, writing only when something changed.
+const loadStateWithRule = (basePath: string, rule: AlertZeroPreviewRule): AlertZeroPreviewState => {
+  const latest = loadState(basePath);
+  const registered = registerAlertZeroPreviewRule(latest, rule);
+  if (registered === latest) return latest;
+  try {
+    writeAlertZeroPreviewState(window.localStorage, basePath, registered);
+    return registered;
+  } catch {
+    return latest;
+  }
+};
+
 const isRuleIncluded = (state: AlertZeroPreviewState, rule: AlertZeroPreviewRule): boolean =>
   state.scope.ruleIds.includes(rule.id);
 
@@ -60,7 +74,7 @@ export const useAlertZeroRulePreview = (
 
   useEffect(() => {
     if (!active) return;
-    const latest = loadState(basePath);
+    const latest = loadStateWithRule(basePath, rule);
     setState(latest);
     setIncluded(isRuleIncluded(latest, rule));
     setSaved(false);

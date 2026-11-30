@@ -70,7 +70,10 @@ describe('useAlertZeroRulePreview', () => {
     ]);
     act(() => result.current.discard());
     expect(result.current.included).toBe(false);
-    expect(readAlertZeroPreviewState(window.localStorage, basePath)?.rules).toEqual([]);
+    const stored = readAlertZeroPreviewState(window.localStorage, basePath);
+    expect(stored?.scope.ruleIds).toEqual(['other-rule']);
+    // The rule is known to AlertZero Configuration, and still not selected.
+    expect(stored?.rules).toEqual([{ ...rule, source: 'detection_rules' }]);
   });
 
   it('saves a selected rule once and preserves the rest of the scope', async () => {
@@ -85,19 +88,47 @@ describe('useAlertZeroRulePreview', () => {
     expect(result.current.saved).toBe(true);
   });
 
-  it('leaves a never-configured rule off without writing on render', () => {
+  it('makes a never-configured rule known without selecting it, and writes once', () => {
     const setItem = jest.spyOn(Storage.prototype, 'setItem');
-    const { result } = renderHook(() => useAlertZeroRulePreview(rule, basePath));
+    const { result, rerender } = renderHook(() => useAlertZeroRulePreview(rule, basePath));
     expect(result.current.included).toBe(false);
     expect(result.current.state.scope.ruleIds).toEqual([]);
-    expect(setItem).not.toHaveBeenCalled();
-    expect(readAlertZeroPreviewState(window.localStorage, basePath)).toBeUndefined();
+    expect(setItem).toHaveBeenCalledTimes(1);
+    const stored = readAlertZeroPreviewState(window.localStorage, basePath);
+    expect(stored?.scope.ruleIds).toEqual([]);
+    expect(stored?.rules).toEqual([{ ...rule, source: 'detection_rules' }]);
+
+    rerender();
+    renderHook(() => useAlertZeroRulePreview(rule, basePath));
+    expect(setItem).toHaveBeenCalledTimes(1);
+  });
+
+  it('refreshes a known rule and keeps it selected when its name or status changed', () => {
+    writeAlertZeroPreviewState(window.localStorage, basePath, {
+      ...selectedState(),
+      scope: { ...selectedState().scope, ruleIds: [rule.id] },
+      rules: [{ ...rule, label: 'Old name', source: 'detection_rules' }],
+    });
+    const { result } = renderHook(() => useAlertZeroRulePreview(rule, basePath));
+    const stored = readAlertZeroPreviewState(window.localStorage, basePath);
+    expect(stored?.rules).toEqual([{ ...rule, source: 'detection_rules' }]);
+    expect(stored?.scope.ruleIds).toEqual([rule.id]);
+    expect(result.current.included).toBe(true);
+  });
+
+  it('still opens the preview when the rule cannot be made known', () => {
+    jest.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new Error('storage blocked');
+    });
+    const { result } = renderHook(() => useAlertZeroRulePreview(rule, basePath));
+    expect(result.current.included).toBe(false);
+    expect(result.current.storageError).toBe(false);
   });
 
   it('includes only the explicitly chosen rule after saving a fresh configuration', async () => {
     const { result } = renderHook(() => useAlertZeroRulePreview(rule, basePath));
     act(() => result.current.changeIncluded(true));
-    expect(readAlertZeroPreviewState(window.localStorage, basePath)).toBeUndefined();
+    expect(readAlertZeroPreviewState(window.localStorage, basePath)?.scope.ruleIds).toEqual([]);
     await act(() => result.current.save());
     const stored = readAlertZeroPreviewState(window.localStorage, basePath);
     expect(stored?.scope).toEqual({
@@ -161,7 +192,9 @@ describe('useAlertZeroRulePreview', () => {
 
   it('does not access local storage outside the development preview', () => {
     const getItem = jest.spyOn(Storage.prototype, 'getItem');
+    const setItem = jest.spyOn(Storage.prototype, 'setItem');
     renderHook(() => useAlertZeroRulePreview(rule, basePath, false));
     expect(getItem).not.toHaveBeenCalled();
+    expect(setItem).not.toHaveBeenCalled();
   });
 });

@@ -127,6 +127,8 @@ import { useManualRuleRunConfirmation } from '../../../rule_gaps/components/manu
 // eslint-disable-next-line no-restricted-imports
 import { useLegacyUrlRedirect } from './use_redirect_legacy_url';
 import { RuleDetailTabs, useRuleDetailsTabs } from './use_rule_details_tabs';
+import { AlertZeroPreviewRuleDetailsRow } from '../../../rule_creation_ui/pages/rule_editing/alertzero_preview_rule_details_row';
+import { useAlertZeroPreviewSelection } from '../../../rule_creation_ui/pages/rule_editing/use_alertzero_preview_selection';
 import { FiltersGlobal } from '../../../../common/components/filters_global';
 import { useRuleUpdateCallout } from '../../../rule_management/hooks/use_rule_update_callout';
 import { useDeprecatedRuleDetailsCallout } from '../../../rule_management/components/rule_deprecation';
@@ -275,6 +277,7 @@ export const RuleDetailsPage = connector(
     }, [rule, startMlJobs]);
 
     const pageTabs = useRuleDetailsTabs({ rule, ruleId, isExistingRule, canReadAlerts });
+    const alertZeroPreviewSelection = useAlertZeroPreviewSelection();
 
     const confirmModalTitleId = useGeneratedHtmlId();
     const [isDeleteConfirmationVisible, showDeleteConfirmation, hideDeleteConfirmation] =
@@ -547,6 +550,9 @@ export const RuleDetailsPage = connector(
     const hasResponseActions =
       ruleActionsData != null && (ruleActionsData.responseActions || []).length > 0;
     const hasActions = hasNotificationActions || hasResponseActions;
+    // Development-only preview: the selection lives in this browser, not on the rule.
+    const showAlertZero =
+      isExistingRule && rule != null && alertZeroPreviewSelection.isSelected(rule.id);
 
     const isRuleEnabled = isExistingRule && (rule?.enabled ?? false);
 
@@ -666,7 +672,7 @@ export const RuleDetailsPage = connector(
                                     {rule != null && <RuleScheduleSection rule={rule} />}
                                   </StepPanel>
                                 </EuiFlexItem>
-                                {hasActions && (
+                                {(hasActions || showAlertZero) && (
                                   <EuiFlexItem
                                     data-test-subj="actions"
                                     component="section"
@@ -677,10 +683,20 @@ export const RuleDetailsPage = connector(
                                       title={ruleI18n.ACTIONS}
                                       headerProps={DEFAULT_PANEL_HEADER_OPTIONS}
                                     >
-                                      <StepRuleActionsReadOnly
-                                        addPadding={false}
-                                        defaultValues={ruleActionsData}
-                                      />
+                                      {hasActions && (
+                                        <StepRuleActionsReadOnly
+                                          addPadding={false}
+                                          defaultValues={ruleActionsData}
+                                        />
+                                      )}
+                                      {hasActions && showAlertZero && <EuiSpacer size="m" />}
+                                      {showAlertZero && (
+                                        <AlertZeroPreviewRuleDetailsRow
+                                          ruleId={rule.id}
+                                          isRuleEnabled={rule.enabled}
+                                          isPaused={alertZeroPreviewSelection.isPaused}
+                                        />
+                                      )}
                                     </StepPanel>
                                   </EuiFlexItem>
                                 )}

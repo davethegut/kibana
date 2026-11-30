@@ -818,6 +818,11 @@ export const DemoPage: React.FC = () => {
       <DemoConfiguration
         setup={setup}
         variant={isNextConfigurationPreview ? 'next' : 'current'}
+        focusRuleId={
+          isNextConfigurationPreview
+            ? new URLSearchParams(location.search).get('ruleId') ?? undefined
+            : undefined
+        }
         onSwitchVariant={() => history.push('/watches/configuration-preview')}
         ruleOptions={availableInvestigationRules}
         onSave={(next) => {

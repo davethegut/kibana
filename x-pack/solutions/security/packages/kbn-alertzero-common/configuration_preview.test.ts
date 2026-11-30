@@ -6,9 +6,11 @@
  */
 
 import {
+  ALERTZERO_PREVIEW_CHANGE_EVENT,
   createAlertZeroPreviewState,
   getAlertZeroPreviewStorageKey,
   readAlertZeroPreviewState,
+  registerAlertZeroPreviewRule,
   updateAlertZeroPreviewRule,
   writeAlertZeroPreviewState,
 } from './configuration_preview';
@@ -132,5 +134,61 @@ describe('AlertZero configuration preview state', () => {
     expect(() => writeAlertZeroPreviewState(store, '', createAlertZeroPreviewState())).toThrow(
       'Storage full'
     );
+  });
+
+  it('makes a rule known without selecting it and leaves the rest of the state alone', () => {
+    const state = {
+      ...createAlertZeroPreviewState(),
+      scope: { enabled: false, mode: 'selected' as const, ruleIds: ['another'] },
+      rules: [{ ...rule, id: 'another' }],
+    };
+    const registered = registerAlertZeroPreviewRule(state, rule);
+    expect(registered.rules).toEqual([
+      { ...rule, id: 'another' },
+      { ...rule, source: 'detection_rules' },
+    ]);
+    expect(registered.scope).toEqual(state.scope);
+    expect(state.rules).toHaveLength(1);
+  });
+
+  it('returns the same state when the rule is already known and unchanged', () => {
+    const registered = registerAlertZeroPreviewRule(createAlertZeroPreviewState(), rule);
+    expect(registerAlertZeroPreviewRule(registered, rule)).toBe(registered);
+  });
+
+  it('refreshes a known rule in place and keeps it selected', () => {
+    const linked = updateAlertZeroPreviewRule(createAlertZeroPreviewState(), rule, true);
+    const refreshed = registerAlertZeroPreviewRule(linked, {
+      ...rule,
+      label: 'Renamed rule',
+      enabled: false,
+    });
+    expect(refreshed.rules).toEqual([
+      { ...rule, label: 'Renamed rule', enabled: false, source: 'detection_rules' },
+    ]);
+    expect(refreshed.scope.ruleIds).toEqual([rule.id]);
+  });
+
+  it('announces a successful write in the same tab and stays quiet when the write fails', () => {
+    const onChange = jest.fn();
+    window.addEventListener(ALERTZERO_PREVIEW_CHANGE_EVENT, onChange);
+    try {
+      writeAlertZeroPreviewState({ setItem: jest.fn() }, '/s/a', createAlertZeroPreviewState());
+      expect(onChange).toHaveBeenCalledTimes(1);
+      expect((onChange.mock.calls[0][0] as CustomEvent<{ key: string }>).detail).toEqual({
+        key: getAlertZeroPreviewStorageKey('/s/a'),
+      });
+      const failing = {
+        setItem: () => {
+          throw new Error('Storage full');
+        },
+      };
+      expect(() =>
+        writeAlertZeroPreviewState(failing, '/s/a', createAlertZeroPreviewState())
+      ).toThrow('Storage full');
+      expect(onChange).toHaveBeenCalledTimes(1);
+    } finally {
+      window.removeEventListener(ALERTZERO_PREVIEW_CHANGE_EVENT, onChange);
+    }
   });
 });

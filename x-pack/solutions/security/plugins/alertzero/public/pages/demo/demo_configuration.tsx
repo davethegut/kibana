@@ -115,6 +115,8 @@ export interface DemoConfigurationProps {
   /** `next` renders the redesigned sample body; the saved state and Save/Discard stay shared. */
   variant?: 'current' | 'next';
   onSwitchVariant?: () => void;
+  /** The rule the customer arrived from, used only by the redesigned body. */
+  focusRuleId?: string;
 }
 
 const normalizeSetup = (setup: DemoConfigurationSetup): DemoConfigurationSetup => ({
@@ -176,6 +178,7 @@ export const DemoConfiguration: React.FC<DemoConfigurationProps> = ({
   onBack,
   variant = 'current',
   onSwitchVariant,
+  focusRuleId,
 }) => {
   const { euiTheme } = useEuiTheme();
   const {
@@ -437,6 +440,7 @@ export const DemoConfiguration: React.FC<DemoConfigurationProps> = ({
                   )
                 }
                 onNavigate={(href) => navigateToUrl(href)}
+                focusRuleId={focusRuleId}
                 onChangeScope={(alertInvestigation) => {
                   setDraft((current) => ({ ...current, alertInvestigation }));
                   setSavedNotice(false);

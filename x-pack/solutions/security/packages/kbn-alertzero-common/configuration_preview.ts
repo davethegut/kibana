@@ -63,6 +63,9 @@ const normalizeSelectedScope = (state: AlertZeroPreviewState): AlertZeroPreviewS
 export const getAlertZeroPreviewStorageKey = (basePath: string): string =>
   `kbn:alertzero:configuration-preview:v1:${basePath}`;
 
+/** The window event sent after a same-tab write, which the browser `storage` event does not report. */
+export const ALERTZERO_PREVIEW_CHANGE_EVENT = 'kbn:alertzero:configuration-preview:change';
+
 /** Creates an empty scope so each rule requires customer selection. */
 export const createAlertZeroPreviewState = (): AlertZeroPreviewState => ({
   scope: { enabled: true, mode: 'selected', ruleIds: [], excludeBuildingBlocks: false },
@@ -90,10 +93,37 @@ export const writeAlertZeroPreviewState = (
   basePath: string,
   state: AlertZeroPreviewState
 ): void => {
-  storage.setItem(
-    getAlertZeroPreviewStorageKey(basePath),
-    JSON.stringify(normalizeSelectedScope(previewStateSchema.parse(state)))
-  );
+  const key = getAlertZeroPreviewStorageKey(basePath);
+  storage.setItem(key, JSON.stringify(normalizeSelectedScope(previewStateSchema.parse(state))));
+  // This package also loads outside the browser, where there is no window to notify.
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent(ALERTZERO_PREVIEW_CHANGE_EVENT, { detail: { key } }));
+  }
+};
+
+const isSamePreviewRule = (first: AlertZeroPreviewRule, second: AlertZeroPreviewRule): boolean =>
+  first.id === second.id &&
+  first.label === second.label &&
+  first.enabled === second.enabled &&
+  first.alertsLast24h === second.alertsLast24h &&
+  first.category === second.category &&
+  first.source === second.source;
+
+/** Makes a detection rule known to the preview without selecting it, returning the same state when nothing changes. */
+export const registerAlertZeroPreviewRule = (
+  previous: AlertZeroPreviewState,
+  rule: AlertZeroPreviewRule
+): AlertZeroPreviewState => {
+  const state = normalizeSelectedScope(previous);
+  const existing = state.rules.find(({ id }) => id === rule.id);
+  const nextRule = { ...existing, ...rule, source: 'detection_rules' as const };
+  if (existing && isSamePreviewRule(existing, nextRule)) return state;
+  return {
+    ...state,
+    rules: existing
+      ? state.rules.map((candidate) => (candidate.id === rule.id ? nextRule : candidate))
+      : [...state.rules, nextRule],
+  };
 };
 
 /** Adds or removes a rule only through an explicit customer selection. */
