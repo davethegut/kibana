@@ -5,6 +5,7 @@
  * 2.0.
  */
 
+import type { AlertZeroPreviewAdhocAlert } from '@kbn/alertzero-common';
 import { DEMO_DETECTION_RULES } from './demo_detection_rules';
 
 export type DemoOpenAlertSeverity = 'low' | 'medium' | 'high' | 'critical';
@@ -86,40 +87,12 @@ export const sortDemoOpenAlerts = (
   });
 };
 
-/** Namespaces the alerts the customer chose to investigate to the current Kibana space. */
-export const getAdhocAlertsStorageKey = (basePath: string): string =>
+/** The key of the earlier list of bare sample alert ids, kept so Reset demo can clear it. */
+export const getLegacyAdhocAlertsStorageKey = (basePath: string): string =>
   `kbn:alertzero:configuration-preview-next:adhoc-alerts:v1:${basePath}`;
 
-const knownAlertIds = new Set(DEMO_OPEN_ALERTS.map(({ id }) => id));
-
-/** Reads the sample alerts the customer asked AlertZero to investigate, ignoring anything unrecognized. */
-export const readAdhocAlertIds = (
-  storage: { getItem: (key: string) => string | null },
-  basePath: string
-): string[] => {
-  try {
-    const parsed: unknown = JSON.parse(storage.getItem(getAdhocAlertsStorageKey(basePath)) ?? '[]');
-    if (!Array.isArray(parsed)) return [];
-    return [
-      ...new Set(
-        parsed.filter((id): id is string => typeof id === 'string' && knownAlertIds.has(id))
-      ),
-    ];
-  } catch {
-    return [];
-  }
-};
-
-/** Saves the alerts the customer asked AlertZero to investigate and reports whether storage accepted them. */
-export const writeAdhocAlertIds = (
-  storage: { setItem: (key: string, value: string) => void },
-  basePath: string,
-  alertIds: readonly string[]
-): boolean => {
-  try {
-    storage.setItem(getAdhocAlertsStorageKey(basePath), JSON.stringify([...new Set(alertIds)]));
-    return true;
-  } catch {
-    return false;
-  }
-};
+/** Describes a sample open alert as a one-off investigation the customer asked for. */
+export const toDemoAdhocAlertRecord = (
+  { id, ruleId, rule, entity, severity }: DemoOpenAlert,
+  origin: AlertZeroPreviewAdhocAlert['origin']
+): AlertZeroPreviewAdhocAlert => ({ id, ruleId, ruleName: rule, entity, severity, origin });

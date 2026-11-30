@@ -5,7 +5,7 @@
  * 2.0.
  */
 
-import { fireEvent, render, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, waitFor } from '@testing-library/react';
 import { AddExceptionFlyoutWrapper, AlertContextMenu } from './alert_context_menu';
 import { TestProviders } from '../../../../common/mock';
 import React from 'react';
@@ -19,6 +19,7 @@ import { TableId } from '@kbn/securitysolution-data-table';
 import { TimelineId } from '../../../../../common/types/timeline';
 import { ALERTS_FEATURE_ID, SECURITY_FEATURE_ID } from '../../../../../common/constants';
 import type { ExceptionListTypeEnum } from '@kbn/securitysolution-io-ts-list-types';
+import type { UseAlertZeroPreviewAlertActionParams } from './use_alertzero_preview_alert_action';
 
 jest.mock('../../../../common/components/user_privileges');
 
@@ -126,6 +127,20 @@ const mockUseAddToChatAction = jest.fn().mockReturnValue({ addToChatActionItems:
 jest.mock('./use_add_to_chat_action', () => ({
   useAddToChatAction: (...args: unknown[]) => mockUseAddToChatAction(...args),
 }));
+
+const mockAlertZeroPreviewItems = jest.fn();
+jest.mock('./use_alertzero_preview_alert_action', () => {
+  const actual = jest.requireActual('./use_alertzero_preview_alert_action');
+  return {
+    ...actual,
+    // The real hook always runs, so every other test covers the menu with the preview off.
+    useAlertZeroPreviewAlertAction: (params: UseAlertZeroPreviewAlertActionParams) => {
+      const real = actual.useAlertZeroPreviewAlertAction(params);
+      const items = mockAlertZeroPreviewItems(params);
+      return items ? { alertZeroPreviewActionItems: items } : real;
+    },
+  };
+});
 
 const actionMenuButton = 'timeline-context-menu-button';
 const addToCaseButton = 'add-to-case-action';
@@ -630,6 +645,78 @@ describe('Alert table context menu', () => {
 
     afterEach(() => {
       mockUseAddToChatAction.mockReturnValue({ addToChatActionItems: [] });
+    });
+  });
+
+  describe('AlertZero preview action', () => {
+    const previewItem = {
+      key: 'alertZeroPreviewInvestigateAlert',
+      'data-test-subj': 'alertZeroPreviewInvestigateAlert',
+      name: 'Investigate with AlertZero',
+      onClick: jest.fn(),
+    };
+
+    afterEach(() => {
+      mockAlertZeroPreviewItems.mockReset();
+    });
+
+    test('it renders the preview item first, from the alert already on the row', async () => {
+      mockAlertZeroPreviewItems.mockReturnValue([previewItem]);
+
+      const wrapper = render(
+        <TestProviders>
+          <AlertContextMenu {...props} scopeId={TableId.alertsOnAlertsPage} />
+        </TestProviders>
+      );
+
+      fireEvent.click(wrapper.getByTestId(actionMenuButton));
+
+      await waitFor(() => {
+        expect(wrapper.getAllByRole('menuitem')[0]).toHaveTextContent('Investigate with AlertZero');
+      });
+      expect(wrapper.getAllByRole('menuitem').length).toBeGreaterThan(1);
+      expect(mockAlertZeroPreviewItems).toHaveBeenCalledWith(
+        expect.objectContaining({
+          alertId: '1',
+          ecsData: expect.arrayContaining([{ field: 'kibana.alert.rule.uuid', value: ['testId'] }]),
+          onMenuItemClick: expect.any(Function),
+        })
+      );
+    });
+
+    test('it closes the menu through the callback the hook is given', async () => {
+      mockAlertZeroPreviewItems.mockReturnValue([previewItem]);
+
+      const wrapper = render(
+        <TestProviders>
+          <AlertContextMenu {...props} scopeId={TableId.alertsOnAlertsPage} />
+        </TestProviders>
+      );
+      fireEvent.click(wrapper.getByTestId(actionMenuButton));
+      await waitFor(() => {
+        expect(wrapper.getByTestId('alertZeroPreviewInvestigateAlert')).toBeInTheDocument();
+      });
+
+      act(() => mockAlertZeroPreviewItems.mock.lastCall?.[0].onMenuItemClick());
+
+      await waitFor(() => {
+        expect(wrapper.queryByTestId('alertZeroPreviewInvestigateAlert')).not.toBeInTheDocument();
+      });
+    });
+
+    test('it adds nothing to the menu while the preview is not in use', async () => {
+      const wrapper = render(
+        <TestProviders>
+          <AlertContextMenu {...props} scopeId={TableId.alertsOnAlertsPage} />
+        </TestProviders>
+      );
+
+      fireEvent.click(wrapper.getByTestId(actionMenuButton));
+
+      await waitFor(() => {
+        expect(wrapper.getByTestId(markAsAcknowledgedButton)).toBeInTheDocument();
+      });
+      expect(wrapper.queryByText(/AlertZero/)).not.toBeInTheDocument();
     });
   });
 

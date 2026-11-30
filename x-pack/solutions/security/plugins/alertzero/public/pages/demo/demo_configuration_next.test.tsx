@@ -384,6 +384,131 @@ describe('DemoConfigurationNext', () => {
     });
   });
 
+  describe('one-off investigations', () => {
+    const selected = () => within(screen.getByTestId('alertZeroPocNextRules'));
+
+    it('shows no one-off action or count unless the page is given them', () => {
+      renderNext({ scope: scopeWith({ ruleIds: ['noisy', 'off'] }) });
+
+      expect(screen.queryByRole('button', { name: /^Investigate the latest alert/ })).toBeNull();
+      expect(screen.queryByText(/started by you/)).not.toBeInTheDocument();
+      expect(screen.queryByTestId('alertZeroPocNextOnDemand')).not.toBeInTheDocument();
+    });
+
+    it('offers the latest alert of each enabled selected rule and reports the choice at once', async () => {
+      const onInvestigateLatest = jest.fn();
+      const { onChangeScope } = renderNext({
+        scope: scopeWith({ ruleIds: ['noisy', 'quiet', 'off'] }),
+        onInvestigateLatest,
+      });
+
+      expect(screen.getAllByRole('button', { name: /^Investigate the latest alert/ })).toHaveLength(
+        2
+      );
+      expect(screen.queryByTestId('alertZeroPocNextInvestigateLatest-off')).not.toBeInTheDocument();
+      const button = screen.getByRole('button', {
+        name: 'Investigate the latest alert from Noisy rule with AlertZero',
+      });
+      expect(button).toHaveTextContent('Investigate latest alert');
+      expect(button).toHaveAttribute('data-test-subj', 'alertZeroPocNextInvestigateLatest-noisy');
+
+      await userEvent.click(button);
+
+      expect(onInvestigateLatest).toHaveBeenCalledTimes(1);
+      expect(onInvestigateLatest).toHaveBeenCalledWith('noisy');
+      // A one-off investigation is not a change to the selection.
+      expect(onChangeScope).not.toHaveBeenCalled();
+    });
+
+    it('says how many investigations the customer started for a selected rule', () => {
+      renderNext({
+        scope: scopeWith({ ruleIds: ['noisy', 'quiet', 'steady', 'off'] }),
+        adhocRuns: { noisy: 1, quiet: 3, off: 2, steady: 0 },
+        onInvestigateLatest: jest.fn(),
+      });
+
+      expect(screen.getByTestId('alertZeroPocNextRuleRuns-noisy')).toHaveTextContent(
+        /^1 investigation started by you$/
+      );
+      expect(screen.getByTestId('alertZeroPocNextRuleRuns-quiet')).toHaveTextContent(
+        /^3 investigations started by you$/
+      );
+      expect(screen.getByTestId('alertZeroPocNextRuleRuns-off')).toHaveTextContent(
+        /^2 investigations started by you$/
+      );
+      expect(screen.queryByTestId('alertZeroPocNextRuleRuns-steady')).not.toBeInTheDocument();
+      // Every rule with a count is selected, so nothing is listed as on demand only.
+      expect(screen.queryByTestId('alertZeroPocNextOnDemand')).not.toBeInTheDocument();
+    });
+
+    it('lists rules investigated on demand that are not selected, and adds one to the draft selection', async () => {
+      const { onChangeScope } = renderNext({
+        scope: scopeWith({ ruleIds: ['noisy'], excludeBuildingBlocks: true }),
+        adhocRuns: { noisy: 4, quiet: 1, off: 2, 'not-a-rule': 5 },
+        onInvestigateLatest: jest.fn(),
+      });
+
+      const section = screen.getByTestId('alertZeroPocNextOnDemand');
+      expect(within(section).getByRole('heading', { level: 3 })).toHaveTextContent(
+        'Investigated on demand'
+      );
+      expect(section).toHaveTextContent(
+        'You asked AlertZero to investigate alerts from these rules. They are not investigated automatically.'
+      );
+      expect(
+        within(section)
+          .getAllByTestId(/^alertZeroPocNextOnDemandRule-/)
+          .map((row) => row.getAttribute('data-test-subj'))
+      ).toEqual(['alertZeroPocNextOnDemandRule-quiet', 'alertZeroPocNextOnDemandRule-off']);
+      expect(screen.getByTestId('alertZeroPocNextOnDemandRule-quiet')).toHaveTextContent(
+        'Quiet rule1 investigation started by youInvestigate automatically'
+      );
+      expect(
+        within(section).queryByRole('button', { name: /^Investigate the latest alert/ })
+      ).toBeNull();
+      expect(
+        screen.getByRole('button', {
+          name: 'Investigate new alerts from Disabled rule automatically',
+        })
+      ).toBeDisabled();
+
+      await userEvent.click(
+        screen.getByRole('button', { name: 'Investigate new alerts from Quiet rule automatically' })
+      );
+
+      expect(onChangeScope).toHaveBeenCalledTimes(1);
+      expect(onChangeScope).toHaveBeenCalledWith({
+        enabled: true,
+        mode: 'selected',
+        ruleIds: ['noisy', 'quiet'],
+        excludeBuildingBlocks: true,
+      });
+    });
+
+    it('lists a rule investigated on demand even when no rule is selected', () => {
+      renderNext({ adhocRuns: { steady: 2 } });
+
+      expect(screen.getByTestId('alertZeroPocNextNoRules')).toBeInTheDocument();
+      expect(screen.getByTestId('alertZeroPocNextOnDemandRule-steady')).toHaveTextContent(
+        '2 investigations started by you'
+      );
+    });
+
+    it('keeps one-off investigations out of first-run setup', () => {
+      renderNext({
+        mode: 'setup',
+        scope: scopeWith({ ruleIds: ['noisy'] }),
+        adhocRuns: { noisy: 2, quiet: 1 },
+        onInvestigateLatest: jest.fn(),
+      });
+
+      expect(selected().getByTestId('alertZeroPocNextSelectedRule-noisy')).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: /^Investigate the latest alert/ })).toBeNull();
+      expect(screen.queryByText(/started by you/)).not.toBeInTheDocument();
+      expect(screen.queryByTestId('alertZeroPocNextOnDemand')).not.toBeInTheDocument();
+    });
+  });
+
   it('offers the way forward to investigations and usage', async () => {
     const { onViewInvestigations, onViewUsage } = renderNext();
 

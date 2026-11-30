@@ -8,15 +8,11 @@
 import {
   DEFAULT_DEMO_OPEN_ALERT_SORT,
   DEMO_OPEN_ALERTS,
-  getAdhocAlertsStorageKey,
-  readAdhocAlertIds,
+  getLegacyAdhocAlertsStorageKey,
   sortDemoOpenAlerts,
-  writeAdhocAlertIds,
+  toDemoAdhocAlertRecord,
 } from './demo_adhoc_alerts';
 import { DEMO_DETECTION_RULES } from './demo_detection_rules';
-
-const BASE_PATH = '/s/test';
-const storageWith = (value: string | null) => ({ getItem: () => value });
 
 describe('demo ad hoc alerts', () => {
   it('lists open alerts newest first, each from an enabled rule in the sample catalog', () => {
@@ -62,51 +58,23 @@ describe('demo ad hoc alerts', () => {
     });
   });
 
-  it('keeps the started investigations of each space apart', () => {
-    expect(getAdhocAlertsStorageKey('/s/a')).not.toBe(getAdhocAlertsStorageKey('/s/b'));
+  it('keeps the earlier list of each space apart, so Reset demo clears only its own', () => {
+    expect(getLegacyAdhocAlertsStorageKey('/s/a')).not.toBe(getLegacyAdhocAlertsStorageKey('/s/b'));
   });
 
-  it('reads only known alerts, once each', () => {
-    expect(
-      readAdhocAlertIds(storageWith('["alert-2","alert-2","missing",7,"alert-1"]'), BASE_PATH)
-    ).toEqual(['alert-2', 'alert-1']);
-  });
-
-  it('reads nothing from missing, malformed or unreadable storage', () => {
-    expect(readAdhocAlertIds(storageWith(null), BASE_PATH)).toEqual([]);
-    expect(readAdhocAlertIds(storageWith('{"alert-1":true}'), BASE_PATH)).toEqual([]);
-    expect(readAdhocAlertIds(storageWith('not json'), BASE_PATH)).toEqual([]);
-    expect(
-      readAdhocAlertIds(
-        {
-          getItem: () => {
-            throw new Error('blocked');
-          },
-        },
-        BASE_PATH
-      )
-    ).toEqual([]);
-  });
-
-  it('writes the picked alerts and reports a storage failure', () => {
-    const setItem = jest.fn();
-    expect(writeAdhocAlertIds({ setItem }, BASE_PATH, ['alert-1', 'alert-1', 'alert-3'])).toBe(
-      true
-    );
-    expect(setItem).toHaveBeenCalledWith(
-      getAdhocAlertsStorageKey(BASE_PATH),
-      '["alert-1","alert-3"]'
-    );
-    expect(
-      writeAdhocAlertIds(
-        {
-          setItem: () => {
-            throw new Error('full');
-          },
-        },
-        BASE_PATH,
-        ['alert-1']
-      )
-    ).toBe(false);
+  it('describes a sample alert as a one-off investigation with its rule, entity and severity', () => {
+    expect(toDemoAdhocAlertRecord(DEMO_OPEN_ALERTS[0], 'open_alerts')).toEqual({
+      id: 'alert-1',
+      ruleId: 'endpoint',
+      ruleName: DEMO_OPEN_ALERTS[0].rule,
+      entity: 'ws-014',
+      severity: 'critical',
+      origin: 'open_alerts',
+    });
+    expect(toDemoAdhocAlertRecord(DEMO_OPEN_ALERTS[3], 'configuration')).toMatchObject({
+      id: 'alert-4',
+      ruleId: 'sample-windows-1',
+      origin: 'configuration',
+    });
   });
 });

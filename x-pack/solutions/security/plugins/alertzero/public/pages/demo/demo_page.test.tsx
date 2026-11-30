@@ -9,25 +9,35 @@ import React from 'react';
 import { MemoryRouter } from 'react-router-dom';
 import { Route } from '@kbn/shared-ux-router';
 import { EuiProvider } from '@elastic/eui';
-import { render, screen, within } from '@testing-library/react';
+import { act, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { I18nProvider } from '@kbn/i18n-react';
 import {
+  ALERTZERO_PREVIEW_CHANGE_EVENT,
   createAlertZeroPreviewState,
+  getAlertZeroPreviewAdhocStorageKey,
+  readAlertZeroPreviewAdhocAlerts,
   readAlertZeroPreviewState,
+  registerAlertZeroPreviewRule,
+  writeAlertZeroPreviewAdhocAlerts,
   writeAlertZeroPreviewState,
 } from '@kbn/alertzero-common';
+import type { AlertZeroPreviewAdhocAlert } from '@kbn/alertzero-common';
 import { useUnsavedChangesPrompt } from '@kbn/unsaved-changes-prompt';
 import { DemoPage } from './demo_page';
 import { DEMO_DETECTION_RULES } from './demo_detection_rules';
 import { readReviewedRuleIds } from './demo_reviewed_rules';
-import { getAdhocAlertsStorageKey, readAdhocAlertIds } from './demo_adhoc_alerts';
+import {
+  DEMO_OPEN_ALERTS,
+  getLegacyAdhocAlertsStorageKey,
+  toDemoAdhocAlertRecord,
+} from './demo_adhoc_alerts';
 
 const BASE_PATH = '/s/test';
 const mockKibanaServices = {
   application: { navigateToUrl: jest.fn() },
   http: { basePath: { get: () => BASE_PATH, prepend: (path: string) => `${BASE_PATH}${path}` } },
-  notifications: { toasts: { addDanger: jest.fn() } },
+  notifications: { toasts: { addDanger: jest.fn(), addInfo: jest.fn(), addSuccess: jest.fn() } },
   overlays: { openConfirm: jest.fn() },
   appParams: { history: {} },
 };
@@ -58,25 +68,50 @@ jest.mock('./demo_configuration', () => ({
     variant,
     onBack,
     focusRuleId,
+    adhocRuns,
+    onInvestigateLatest,
   }: {
     variant: string;
     onBack: () => void;
     focusRuleId?: string;
+    adhocRuns?: Record<string, number>;
+    onInvestigateLatest?: (ruleId: string) => void;
   }) => (
-    <button
-      type="button"
-      data-test-subj={`configuration-${variant}`}
-      data-focus-rule-id={focusRuleId}
-      onClick={onBack}
-    >
-      {'Back to investigations'}
-    </button>
+    <>
+      <button
+        type="button"
+        data-test-subj={`configuration-${variant}`}
+        data-focus-rule-id={focusRuleId}
+        onClick={onBack}
+      >
+        {'Back to investigations'}
+      </button>
+      <span data-test-subj="configuration-adhoc-runs">{JSON.stringify(adhocRuns)}</span>
+      {['endpoint', 'network', 'not-a-rule'].map((ruleId) => (
+        <button
+          key={ruleId}
+          type="button"
+          data-test-subj={`configuration-investigate-latest-${ruleId}`}
+          onClick={() => onInvestigateLatest?.(ruleId)}
+        >
+          {ruleId}
+        </button>
+      ))}
+    </>
   ),
 }));
 
 const mockUseUnsavedChangesPrompt = jest.mocked(useUnsavedChangesPrompt);
 const hasLeavePrompt = () => mockUseUnsavedChangesPrompt.mock.lastCall?.[0].hasUnsavedChanges;
 const savedRuleIds = () => readAlertZeroPreviewState(window.localStorage, BASE_PATH)?.scope.ruleIds;
+const savedAdhocAlerts = () => readAlertZeroPreviewAdhocAlerts(window.localStorage, BASE_PATH);
+const sampleRecord = (alertId: string): AlertZeroPreviewAdhocAlert => {
+  const alert = DEMO_OPEN_ALERTS.find(({ id }) => id === alertId);
+  if (!alert) throw new Error(`No sample alert ${alertId}`);
+  return toDemoAdhocAlertRecord(alert, 'open_alerts');
+};
+const saveAdhocAlerts = (...records: AlertZeroPreviewAdhocAlert[]) =>
+  writeAlertZeroPreviewAdhocAlerts(window.localStorage, BASE_PATH, records);
 const saveSelection = (ruleIds: string[]) =>
   writeAlertZeroPreviewState(window.localStorage, BASE_PATH, {
     ...createAlertZeroPreviewState(),
@@ -129,7 +164,7 @@ describe('DemoPage setup flows', () => {
     expect(screen.getAllByRole('button', { name: /^Investigate with AlertZero/ })).toHaveLength(6);
     expect(screen.queryByTestId('alertZeroPocNextSetupStart')).not.toBeInTheDocument();
     expect(savedRuleIds()).toEqual([]);
-    expect(readAdhocAlertIds(window.localStorage, BASE_PATH)).toEqual([]);
+    expect(savedAdhocAlerts()).toEqual([]);
     expect(hasLeavePrompt()).toBe(false);
   });
 
@@ -271,7 +306,7 @@ describe('DemoPage open alerts', () => {
     await investigate('alert-1');
 
     expect(pageTitle()).toHaveTextContent('Suspicious PowerShell on ws-014');
-    expect(readAdhocAlertIds(window.localStorage, BASE_PATH)).toEqual(['alert-1']);
+    expect(savedAdhocAlerts()).toEqual([sampleRecord('alert-1')]);
     expect(savedRuleIds()).toEqual([]);
 
     await userEvent.click(screen.getByText('All investigations'));
@@ -377,7 +412,7 @@ describe('DemoPage open alerts', () => {
         },
         rules: [...DEMO_DETECTION_RULES],
       });
-      window.localStorage.setItem(getAdhocAlertsStorageKey(BASE_PATH), '["alert-1"]');
+      saveAdhocAlerts(sampleRecord('alert-1'));
       renderPage('/poc');
       await openFromList('Suspicious PowerShell on ws-014');
 
@@ -420,7 +455,7 @@ describe('DemoPage open alerts', () => {
 
     it('makes no offer when the rule is already selected', async () => {
       saveSelection(['endpoint']);
-      window.localStorage.setItem(getAdhocAlertsStorageKey(BASE_PATH), '["alert-1"]');
+      saveAdhocAlerts(sampleRecord('alert-1'));
       renderPage('/poc');
 
       await openFromList('Suspicious PowerShell on ws-014');
@@ -442,7 +477,7 @@ describe('DemoPage open alerts', () => {
   });
 
   it('returns to the started investigations on the next visit, and clears them on Reset', async () => {
-    window.localStorage.setItem(getAdhocAlertsStorageKey(BASE_PATH), '["alert-2"]');
+    saveAdhocAlerts(sampleRecord('alert-2'));
     renderPage('/poc');
 
     expect(pageTitle()).toHaveTextContent('Your investigations');
@@ -452,12 +487,12 @@ describe('DemoPage open alerts', () => {
 
     expect(pageTitle()).toHaveTextContent('Try AlertZero on an open alert');
     expect(screen.getAllByRole('button', { name: /^Investigate with AlertZero/ })).toHaveLength(6);
-    expect(readAdhocAlertIds(window.localStorage, BASE_PATH)).toEqual([]);
+    expect(savedAdhocAlerts()).toEqual([]);
   });
 
   it('lists an investigation once when its rule is also selected', async () => {
     saveSelection(['endpoint', 'cloud']);
-    window.localStorage.setItem(getAdhocAlertsStorageKey(BASE_PATH), '["alert-1"]');
+    saveAdhocAlerts(sampleRecord('alert-1'));
     renderPage('/poc');
 
     expect(screen.getAllByText('Suspicious PowerShell on ws-014')).toHaveLength(1);
@@ -487,7 +522,7 @@ describe('DemoPage open alerts', () => {
 
   it('names no single source when picked and rule-driven investigations are listed together', () => {
     saveSelection(['cloud']);
-    window.localStorage.setItem(getAdhocAlertsStorageKey(BASE_PATH), '["alert-4"]');
+    saveAdhocAlerts(sampleRecord('alert-4'));
     renderPage('/poc');
 
     expect(screen.getByText('2 sample investigations')).toBeInTheDocument();
@@ -527,5 +562,334 @@ describe('DemoPage open alerts', () => {
 
     expect(await screen.findByText('Latest open alerts')).toBeInTheDocument();
     expect(mockKibanaServices.overlays.openConfirm).not.toHaveBeenCalled();
+  });
+
+  it('clears the earlier id-only list on Reset as well', async () => {
+    window.localStorage.setItem(getLegacyAdhocAlertsStorageKey(BASE_PATH), '["alert-2"]');
+    saveAdhocAlerts(sampleRecord('alert-2'));
+    renderPage('/poc');
+
+    await userEvent.click(screen.getByText('Reset demo'));
+
+    expect(window.localStorage.getItem(getLegacyAdhocAlertsStorageKey(BASE_PATH))).toBeNull();
+    expect(window.localStorage.getItem(getAlertZeroPreviewAdhocStorageKey(BASE_PATH))).toBeNull();
+  });
+
+  it('keeps a started investigation on screen when this browser cannot save it', async () => {
+    renderPage('/poc');
+    const setItem = jest.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new Error('Storage full');
+    });
+    try {
+      await investigate('alert-4');
+    } finally {
+      setItem.mockRestore();
+    }
+
+    expect(mockKibanaServices.notifications.toasts.addDanger).toHaveBeenCalledTimes(1);
+    expect(savedAdhocAlerts()).toEqual([]);
+    // Returning to the window does not read the empty storage back over the list.
+    act(() => {
+      window.dispatchEvent(new Event('focus'));
+    });
+    await userEvent.click(screen.getByText('All investigations'));
+    expect(screen.getByText('Encoded PowerShell Command on ws-022')).toBeInTheDocument();
+  });
+});
+
+describe('DemoPage one-off investigations from outside the samples', () => {
+  const realAlert: AlertZeroPreviewAdhocAlert = {
+    id: 'a1b2c3',
+    ruleId: 'rule-uuid-1',
+    ruleName: 'Malware Prevention Alert',
+    entity: 'host-7',
+    severity: 'high',
+    origin: 'alerts_page',
+  };
+  const registerRule = (enabled = true) =>
+    writeAlertZeroPreviewState(
+      window.localStorage,
+      BASE_PATH,
+      registerAlertZeroPreviewRule(
+        { ...createAlertZeroPreviewState(), rules: [...DEMO_DETECTION_RULES] },
+        {
+          id: realAlert.ruleId,
+          label: realAlert.ruleName,
+          enabled,
+          alertsLast24h: 0,
+          category: 'Detection Rules',
+        }
+      )
+    );
+
+  beforeEach(() => {
+    window.localStorage.clear();
+    jest.clearAllMocks();
+  });
+
+  it('lists an alert picked on the Alerts page as started by the customer, and keeps it in progress', async () => {
+    registerRule();
+    saveAdhocAlerts(realAlert);
+    renderPage('/poc');
+
+    expect(pageTitle()).toHaveTextContent('Your investigations');
+    expect(screen.getAllByText('Started by you')).toHaveLength(1);
+    await userEvent.click(screen.getByText('Malware Prevention Alert on host-7'));
+
+    expect(pageTitle()).toHaveTextContent('Malware Prevention Alert on host-7');
+    expect(screen.getByTestId('pageSubtitle')).toHaveTextContent('Malware Prevention Alert');
+    expect(screen.getByText('In progress')).toBeInTheDocument();
+    expect(screen.getByText(/This preview has no prepared result for it\./)).toBeInTheDocument();
+    expect(screen.queryByText('Show sample analysis results')).not.toBeInTheDocument();
+  });
+
+  it('names an investigation by its rule alone when the alert has no entity', () => {
+    saveAdhocAlerts(
+      { ...realAlert, entity: undefined },
+      { id: 'latest-network', ruleId: 'network', ruleName: 'Rule B', origin: 'configuration' }
+    );
+    renderPage('/poc');
+
+    expect(screen.getByRole('button', { name: 'Malware Prevention Alert' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Latest alert from Rule B' })).toBeInTheDocument();
+  });
+
+  it('opens the investigation named in the URL', () => {
+    registerRule();
+    saveAdhocAlerts(sampleRecord('alert-2'), realAlert);
+
+    const { unmount } = renderPage('/poc', undefined, '?investigation=a1b2c3');
+    expect(pageTitle()).toHaveTextContent('Malware Prevention Alert on host-7');
+    unmount();
+
+    renderPage('/poc', undefined, '?investigation=alert-2');
+    expect(pageTitle()).toHaveTextContent('Unusual cloud access by deploy-service');
+  });
+
+  it('ignores an alert in the URL that was never picked, and keeps the requested view', () => {
+    saveAdhocAlerts(realAlert);
+
+    const { unmount } = renderPage('/poc', undefined, '?investigation=missing');
+    expect(pageTitle()).toHaveTextContent('Your investigations');
+    unmount();
+
+    window.localStorage.clear();
+    renderPage('/poc', { view: 'home' }, '?investigation=missing');
+    expect(pageTitle()).toHaveTextContent('Your investigations');
+    expect(screen.getByTestId('alertZeroPocNoInvestigations')).toBeInTheDocument();
+  });
+
+  it('offers the real rule behind the alert, and adds only that rule', async () => {
+    registerRule();
+    saveAdhocAlerts(realAlert);
+    renderPage('/poc', undefined, '?investigation=a1b2c3');
+
+    expect(screen.getByTestId('alertZeroPocRuleOffer')).toHaveTextContent(
+      'AlertZero would investigate each new alert from "Malware Prevention Alert" as it arrives.'
+    );
+    await userEvent.click(screen.getByTestId('alertZeroPocRuleOfferAccept'));
+
+    expect(savedRuleIds()).toEqual(['rule-uuid-1']);
+    expect(screen.getByTestId('alertZeroPocRuleOfferAccepted')).toBeInTheDocument();
+  });
+
+  it('makes no offer for a rule the preview does not know, or one that is disabled', () => {
+    saveAdhocAlerts(realAlert);
+    const { unmount } = renderPage('/poc', undefined, '?investigation=a1b2c3');
+    expect(pageTitle()).toHaveTextContent('Malware Prevention Alert on host-7');
+    expect(screen.queryByTestId('alertZeroPocRuleOffer')).not.toBeInTheDocument();
+    unmount();
+
+    registerRule(false);
+    renderPage('/poc', undefined, '?investigation=a1b2c3');
+    expect(pageTitle()).toHaveTextContent('Malware Prevention Alert on host-7');
+    expect(screen.queryByTestId('alertZeroPocRuleOffer')).not.toBeInTheDocument();
+  });
+
+  it('makes no offer when the real rule is already selected', () => {
+    registerRule();
+    const state = readAlertZeroPreviewState(window.localStorage, BASE_PATH);
+    if (!state) throw new Error('No preview state');
+    writeAlertZeroPreviewState(window.localStorage, BASE_PATH, {
+      ...state,
+      scope: { ...state.scope, ruleIds: ['rule-uuid-1'] },
+    });
+    saveAdhocAlerts(realAlert);
+    renderPage('/poc', undefined, '?investigation=a1b2c3');
+
+    expect(pageTitle()).toHaveTextContent('Malware Prevention Alert on host-7');
+    expect(screen.queryByTestId('alertZeroPocRuleOffer')).not.toBeInTheDocument();
+  });
+
+  it('shows an alert picked elsewhere after a write in this tab, another tab or a return to the window', () => {
+    saveSelection(['identity']);
+    renderPage('/poc');
+    expect(screen.queryByText('Malware Prevention Alert on host-7')).not.toBeInTheDocument();
+
+    // A write through the shared helper announces itself in this tab.
+    act(() => saveAdhocAlerts(realAlert));
+    expect(screen.getByText('Malware Prevention Alert on host-7')).toBeInTheDocument();
+
+    const key = getAlertZeroPreviewAdhocStorageKey(BASE_PATH);
+    const second = { ...realAlert, id: 'd4e5f6', entity: 'host-8' };
+    // Another tab's write reaches this tab only as a storage event.
+    window.localStorage.setItem(key, JSON.stringify([realAlert, second]));
+    act(() => {
+      window.dispatchEvent(new StorageEvent('storage', { key: 'unrelated' }));
+    });
+    expect(screen.queryByText('Malware Prevention Alert on host-8')).not.toBeInTheDocument();
+    act(() => {
+      window.dispatchEvent(new StorageEvent('storage', { key }));
+    });
+    expect(screen.getByText('Malware Prevention Alert on host-8')).toBeInTheDocument();
+
+    window.localStorage.setItem(key, JSON.stringify([second]));
+    act(() => {
+      window.dispatchEvent(new Event('focus'));
+    });
+    expect(screen.queryByText('Malware Prevention Alert on host-7')).not.toBeInTheDocument();
+    expect(screen.getByText('Malware Prevention Alert on host-8')).toBeInTheDocument();
+  });
+
+  it('follows the shared change event only while mounted', () => {
+    const { unmount } = renderPage('/poc');
+    const removed = jest.spyOn(window, 'removeEventListener');
+
+    unmount();
+
+    expect(removed).toHaveBeenCalledWith(ALERTZERO_PREVIEW_CHANGE_EVENT, expect.any(Function));
+    removed.mockRestore();
+  });
+});
+
+describe('DemoPage one-off investigations from Configuration', () => {
+  const investigateLatest = (ruleId: string) =>
+    userEvent.click(screen.getByTestId(`configuration-investigate-latest-${ruleId}`));
+  const runs = () => screen.getByTestId('configuration-adhoc-runs').textContent;
+  const { addInfo, addSuccess } = mockKibanaServices.notifications.toasts;
+
+  beforeEach(() => {
+    window.localStorage.clear();
+    jest.clearAllMocks();
+  });
+
+  it('investigates the newest sample alert of the rule, says so, and stays on Configuration', async () => {
+    saveSelection(['endpoint']);
+    renderPage('/watches/configuration-preview-next');
+    expect(runs()).toBe('{}');
+
+    await investigateLatest('endpoint');
+
+    expect(savedAdhocAlerts()).toEqual([{ ...sampleRecord('alert-1'), origin: 'configuration' }]);
+    expect(addSuccess).toHaveBeenCalledWith(
+      'AlertZero is investigating the latest alert from Suspicious PowerShell activity'
+    );
+    expect(runs()).toBe('{"endpoint":1}');
+    expect(screen.getByTestId('location')).toHaveTextContent('/watches/configuration-preview-next');
+    // The rule selection is left as it was saved.
+    expect(savedRuleIds()).toEqual(['endpoint']);
+  });
+
+  it('starts nothing new when the latest alert is already being investigated, and says so', async () => {
+    saveAdhocAlerts(sampleRecord('alert-1'));
+    renderPage('/watches/configuration-preview-next');
+
+    await investigateLatest('endpoint');
+    await investigateLatest('endpoint');
+
+    expect(savedAdhocAlerts()).toEqual([sampleRecord('alert-1')]);
+    expect(runs()).toBe('{"endpoint":1}');
+    expect(addSuccess).not.toHaveBeenCalled();
+    expect(addInfo).toHaveBeenCalledTimes(2);
+    expect(addInfo).toHaveBeenCalledWith(
+      'AlertZero is already investigating the latest alert from Suspicious PowerShell activity'
+    );
+  });
+
+  it('counts a rule without a sample alert once however often it is asked', async () => {
+    renderPage('/watches/configuration-preview-next');
+
+    await investigateLatest('network');
+    await investigateLatest('network');
+
+    expect(runs()).toBe('{"network":1}');
+    expect(addSuccess).toHaveBeenCalledTimes(1);
+    expect(addInfo).toHaveBeenCalledTimes(1);
+  });
+
+  it('records a rule without a sample alert by its rule alone', async () => {
+    renderPage('/watches/configuration-preview-next');
+
+    await investigateLatest('network');
+
+    expect(savedAdhocAlerts()).toEqual([
+      {
+        id: 'latest-network',
+        ruleId: 'network',
+        ruleName: 'Potential network beaconing',
+        origin: 'configuration',
+      },
+    ]);
+    expect(addSuccess).toHaveBeenCalledWith(
+      'AlertZero is investigating the latest alert from Potential network beaconing'
+    );
+  });
+
+  it('does nothing for a rule the preview does not know', async () => {
+    renderPage('/watches/configuration-preview-next');
+
+    await investigateLatest('not-a-rule');
+
+    expect(savedAdhocAlerts()).toEqual([]);
+    expect(addSuccess).not.toHaveBeenCalled();
+  });
+
+  it('reports a storage failure instead of success', async () => {
+    renderPage('/watches/configuration-preview-next');
+    const setItem = jest.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new Error('Storage full');
+    });
+    try {
+      await investigateLatest('network');
+    } finally {
+      setItem.mockRestore();
+    }
+
+    expect(mockKibanaServices.notifications.toasts.addDanger).toHaveBeenCalledTimes(1);
+    expect(addSuccess).not.toHaveBeenCalled();
+  });
+
+  it('keeps investigations started elsewhere when it saves again after a failed write', async () => {
+    renderPage('/watches/configuration-preview-next');
+    const setItem = jest.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new Error('Storage full');
+    });
+    try {
+      await investigateLatest('network');
+    } finally {
+      setItem.mockRestore();
+    }
+    // Another page records an alert while this one is ahead of storage.
+    saveAdhocAlerts(sampleRecord('alert-2'));
+
+    await investigateLatest('endpoint');
+
+    expect(savedAdhocAlerts().map(({ id }) => id)).toEqual([
+      'alert-2',
+      'latest-network',
+      'alert-1',
+    ]);
+  });
+
+  it('counts the investigations of each rule, wherever they were started', () => {
+    saveAdhocAlerts(sampleRecord('alert-1'), sampleRecord('alert-4'), {
+      id: 'latest-endpoint',
+      ruleId: 'endpoint',
+      ruleName: 'Suspicious PowerShell activity',
+      origin: 'configuration',
+    });
+    renderPage('/watches/configuration-preview-next');
+
+    expect(JSON.parse(runs() ?? '')).toEqual({ endpoint: 2, 'sample-windows-1': 1 });
   });
 });

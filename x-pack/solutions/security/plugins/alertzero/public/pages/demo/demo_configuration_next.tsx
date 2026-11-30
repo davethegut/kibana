@@ -26,6 +26,7 @@ import {
   useEuiTheme,
 } from '@elastic/eui';
 import { KbnInfoCallout } from '@kbn/ui-callout';
+import { AiButton } from '@kbn/ui-ai-components';
 import { FeatureSettingsLink } from '../watches/components/feature_settings_link';
 import type {
   DemoAlertInvestigationConfig,
@@ -150,6 +151,20 @@ const copy = {
   setupApplyHelp: i18n.translate('xpack.alertzero.poc.next.rules.setupApplyHelp', {
     defaultMessage: 'Apply your selection, then start investigating to use it.',
   }),
+  investigateLatest: i18n.translate('xpack.alertzero.poc.next.rules.investigateLatest', {
+    defaultMessage: 'Investigate latest alert',
+  }),
+  onDemandTitle: i18n.translate('xpack.alertzero.poc.next.onDemand.title', {
+    defaultMessage: 'Investigated on demand',
+  }),
+  onDemandHelp: i18n.translate('xpack.alertzero.poc.next.onDemand.help', {
+    defaultMessage:
+      'You asked AlertZero to investigate alerts from these rules. They are not investigated automatically.',
+  }),
+  investigateAutomatically: i18n.translate(
+    'xpack.alertzero.poc.next.onDemand.investigateAutomatically',
+    { defaultMessage: 'Investigate automatically' }
+  ),
   behavior: i18n.translate('xpack.alertzero.poc.next.behavior', {
     defaultMessage:
       'AlertZero investigates each alert and gives a verdict. It asks before getting data from other systems or changing anything.',
@@ -159,6 +174,13 @@ const copy = {
 const alertsLabel = (count: number): string =>
   i18n.translate('xpack.alertzero.poc.next.rules.alerts', {
     defaultMessage: '{count, plural, one {# alert} other {# alerts}} (24h)',
+    values: { count },
+  });
+
+const runsLabel = (count: number): string =>
+  i18n.translate('xpack.alertzero.poc.next.rules.runs', {
+    defaultMessage:
+      '{count, plural, one {# investigation} other {# investigations}} started by you',
     values: { count },
   });
 
@@ -240,6 +262,10 @@ export interface DemoConfigurationNextProps {
   onNavigate: (href: string) => void;
   /** The rule the customer arrived from; shown first when selected, or offered for selection when not. */
   focusRuleId?: string;
+  /** The number of one-off investigations the customer started per rule id. Shown only when managing. */
+  adhocRuns?: Readonly<Record<string, number>>;
+  /** Starts a one-off investigation of a rule's latest alert. Offered only when managing. */
+  onInvestigateLatest?: (ruleId: string) => void;
   onChangeScope: (next: DemoAlertInvestigationConfig) => void;
   onChangeModels: (next: DemoModelAssignments) => void;
   onViewUsage?: () => void;
@@ -256,6 +282,8 @@ export const DemoConfigurationNext: React.FC<DemoConfigurationNextProps> = ({
   getRuleHref,
   onNavigate,
   focusRuleId,
+  adhocRuns,
+  onInvestigateLatest,
   onChangeScope,
   onChangeModels,
   onViewUsage,
@@ -295,6 +323,11 @@ export const DemoConfigurationNext: React.FC<DemoConfigurationNextProps> = ({
       ? [focusRule, ...selectedRules.filter(({ id }) => id !== focusRule.id)]
       : selectedRules
   ).slice(0, VISIBLE_SELECTED_RULES);
+  const runsOf = (ruleId: string): number => (isSetup ? 0 : adhocRuns?.[ruleId] ?? 0);
+  // Rules the customer tried once but has not selected, including one deselected in this draft.
+  const onDemandRules = rules.filter(
+    ({ id }) => runsOf(id) > 0 && !selectedScope.ruleIds.includes(id)
+  );
   const rulesToReview = useMemo(
     () =>
       getRulesToReview(
@@ -355,6 +388,10 @@ export const DemoConfigurationNext: React.FC<DemoConfigurationNextProps> = ({
   `;
   const panelBody = css`
     padding: ${euiTheme.size.base};
+  `;
+  // Keeps the name readable when the row wraps its counts and actions onto another line.
+  const ruleName = css`
+    min-inline-size: ${euiTheme.base * 12}px;
   `;
 
   return (
@@ -513,12 +550,13 @@ export const DemoConfigurationNext: React.FC<DemoConfigurationNextProps> = ({
                     justifyContent="spaceBetween"
                     gutterSize="m"
                     responsive={false}
+                    wrap
                     css={css`
                       padding-block: ${euiTheme.size.xs};
                     `}
                     data-test-subj={`alertZeroPocNextSelectedRule-${rule.id}`}
                   >
-                    <EuiFlexItem>
+                    <EuiFlexItem css={ruleName}>
                       <EuiText size="s">
                         {rule.source === 'detection_rules' ? (
                           <EuiLink
@@ -557,6 +595,38 @@ export const DemoConfigurationNext: React.FC<DemoConfigurationNextProps> = ({
                         <EuiBadge color="default">{copy.disabled}</EuiBadge>
                       )}
                     </EuiFlexItem>
+                    {runsOf(rule.id) > 0 ? (
+                      <EuiFlexItem grow={false}>
+                        <EuiText
+                          size="xs"
+                          color="subdued"
+                          data-test-subj={`alertZeroPocNextRuleRuns-${rule.id}`}
+                        >
+                          {runsLabel(runsOf(rule.id))}
+                        </EuiText>
+                      </EuiFlexItem>
+                    ) : null}
+                    {!isSetup && onInvestigateLatest && rule.enabled ? (
+                      <EuiFlexItem grow={false}>
+                        <AiButton
+                          variant="base"
+                          size="xs"
+                          iconType="sparkles"
+                          onClick={() => onInvestigateLatest(rule.id)}
+                          aria-label={i18n.translate(
+                            'xpack.alertzero.poc.next.rules.investigateLatestLabel',
+                            {
+                              defaultMessage:
+                                'Investigate the latest alert from {rule} with AlertZero',
+                              values: { rule: rule.label },
+                            }
+                          )}
+                          data-test-subj={`alertZeroPocNextInvestigateLatest-${rule.id}`}
+                        >
+                          {copy.investigateLatest}
+                        </AiButton>
+                      </EuiFlexItem>
+                    ) : null}
                   </EuiFlexGroup>
                 ))}
                 {selectedRules.length > VISIBLE_SELECTED_RULES ? (
@@ -607,6 +677,71 @@ export const DemoConfigurationNext: React.FC<DemoConfigurationNextProps> = ({
                 )}
               </div>
             )}
+
+            {onDemandRules.length > 0 ? (
+              <div data-test-subj="alertZeroPocNextOnDemand">
+                <EuiHorizontalRule margin="m" />
+                <EuiTitle size="xxs">
+                  <h3>{copy.onDemandTitle}</h3>
+                </EuiTitle>
+                <EuiSpacer size="xs" />
+                <EuiText size="xs" color="subdued">
+                  <p>{copy.onDemandHelp}</p>
+                </EuiText>
+                <EuiSpacer size="s" />
+                {onDemandRules.map((rule) => (
+                  <EuiFlexGroup
+                    key={rule.id}
+                    alignItems="center"
+                    justifyContent="spaceBetween"
+                    gutterSize="m"
+                    responsive={false}
+                    wrap
+                    css={css`
+                      padding-block: ${euiTheme.size.xs};
+                    `}
+                    data-test-subj={`alertZeroPocNextOnDemandRule-${rule.id}`}
+                  >
+                    <EuiFlexItem css={ruleName}>
+                      <EuiText size="s">{rule.label}</EuiText>
+                    </EuiFlexItem>
+                    {rule.enabled ? null : (
+                      <EuiFlexItem grow={false}>
+                        <EuiBadge color="default">{copy.disabled}</EuiBadge>
+                      </EuiFlexItem>
+                    )}
+                    <EuiFlexItem grow={false}>
+                      <EuiText size="xs" color="subdued">
+                        {runsLabel(runsOf(rule.id))}
+                      </EuiText>
+                    </EuiFlexItem>
+                    <EuiFlexItem grow={false}>
+                      <EuiButton
+                        size="s"
+                        isDisabled={!rule.enabled}
+                        onClick={() =>
+                          onChangeScope({
+                            ...selectedScope,
+                            mode: 'selected',
+                            ruleIds: [...selectedScope.ruleIds, rule.id],
+                          })
+                        }
+                        aria-label={i18n.translate(
+                          'xpack.alertzero.poc.next.onDemand.investigateAutomaticallyLabel',
+                          {
+                            defaultMessage: 'Investigate new alerts from {rule} automatically',
+                            values: { rule: rule.label },
+                          }
+                        )}
+                        data-test-subj={`alertZeroPocNextInvestigateAutomatically-${rule.id}`}
+                      >
+                        {copy.investigateAutomatically}
+                      </EuiButton>
+                    </EuiFlexItem>
+                  </EuiFlexGroup>
+                ))}
+              </div>
+            ) : null}
 
             {!isSetup && rulesToReview.length > 0 ? (
               <>

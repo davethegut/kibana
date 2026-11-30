@@ -5,7 +5,7 @@
  * 2.0.
  */
 
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { css } from '@emotion/react';
 import { useHistory, useLocation } from 'react-router-dom';
 import { i18n } from '@kbn/i18n';
@@ -13,11 +13,16 @@ import type { CoreStart, ScopedHistory } from '@kbn/core/public';
 import { useKibana } from '@kbn/kibana-react-plugin/public';
 import { useUnsavedChangesPrompt } from '@kbn/unsaved-changes-prompt';
 import {
+  ALERTZERO_PREVIEW_CHANGE_EVENT,
+  addAlertZeroPreviewAdhocAlert,
+  getAlertZeroPreviewAdhocStorageKey,
   getAlertZeroPreviewStorageKey,
+  readAlertZeroPreviewAdhocAlerts,
   readAlertZeroPreviewState,
+  writeAlertZeroPreviewAdhocAlerts,
   writeAlertZeroPreviewState,
 } from '@kbn/alertzero-common';
-import type { AlertZeroPreviewState } from '@kbn/alertzero-common';
+import type { AlertZeroPreviewAdhocAlert, AlertZeroPreviewState } from '@kbn/alertzero-common';
 import { KbnInfoCallout, KbnSuccessCallout, KbnWarningCallout } from '@kbn/ui-callout';
 import {
   EuiBadge,
@@ -54,9 +59,8 @@ import { DemoOpenAlerts } from './demo_open_alerts';
 import type { DemoOpenAlertStatus } from './demo_open_alerts';
 import {
   DEMO_OPEN_ALERTS,
-  getAdhocAlertsStorageKey,
-  readAdhocAlertIds,
-  writeAdhocAlertIds,
+  getLegacyAdhocAlertsStorageKey,
+  toDemoAdhocAlertRecord,
 } from './demo_adhoc_alerts';
 import { AlertZeroPageHeader } from '../../components/alertzero_page_header';
 import { AlertZeroPageSection } from '../../components/layout/alertzero_page_section';
@@ -305,7 +309,8 @@ type Setup = DemoConfigurationSetup;
 interface SampleInvestigation {
   id: string;
   rule: string;
-  severity: Severity;
+  /** Unknown for an alert picked outside the samples that carried no severity. */
+  severity?: Severity;
   title: string;
   summary: string;
   evidence: string;
@@ -314,7 +319,8 @@ interface SampleInvestigation {
   /** A placeholder for a sample alert that has no prepared findings. */
   unprepared?: boolean;
 }
-const investigations: readonly SampleInvestigation[] = [
+type PreparedInvestigation = SampleInvestigation & { severity: Severity };
+const investigations: readonly PreparedInvestigation[] = [
   {
     id: 'endpoint',
     ruleTags: ['production', 'endpoint'],
@@ -399,23 +405,30 @@ const getStatus = (stage: Stage) => {
   return { label: copy.review, color: 'warning' as const };
 };
 /** The investigation an alert the customer picked opens: a prepared sample where one exists, otherwise a placeholder. */
-const getAdhocInvestigation = (alertId: string): SampleInvestigation | undefined => {
-  const alert = DEMO_OPEN_ALERTS.find(({ id }) => id === alertId);
-  if (!alert) return;
-  return (
-    investigations.find(({ id }) => id === alert.ruleId) ?? {
-      id: `adhoc-${alert.id}`,
-      rule: alert.rule,
-      severity: alert.severity,
-      title: i18n.translate('xpack.alertzero.poc.openAlerts.adhocTitle', {
-        defaultMessage: '{rule} on {entity}',
-        values: { rule: alert.rule, entity: alert.entity },
-      }),
-      summary: copy.adhocSummary,
-      evidence: copy.adhocEvidence,
-      unprepared: true,
-    }
-  );
+const getAdhocInvestigation = (record: AlertZeroPreviewAdhocAlert): SampleInvestigation => {
+  const sampleAlert = DEMO_OPEN_ALERTS.find(({ id }) => id === record.id);
+  const prepared = sampleAlert && investigations.find(({ id }) => id === sampleAlert.ruleId);
+  if (prepared) return prepared;
+  const { ruleName: rule, entity } = record;
+  return {
+    id: `adhoc-${record.id}`,
+    rule,
+    severity: record.severity,
+    title: entity
+      ? i18n.translate('xpack.alertzero.poc.openAlerts.adhocTitle', {
+          defaultMessage: '{rule} on {entity}',
+          values: { rule, entity },
+        })
+      : record.origin === 'configuration'
+      ? i18n.translate('xpack.alertzero.poc.openAlerts.adhocLatestTitle', {
+          defaultMessage: 'Latest alert from {rule}',
+          values: { rule },
+        })
+      : rule,
+    summary: copy.adhocSummary,
+    evidence: copy.adhocEvidence,
+    unprepared: true,
+  };
 };
 
 /** A page-local sample of scoped setup, investigation review, and separate approvals. */
@@ -441,17 +454,54 @@ export const DemoPage: React.FC = () => {
   const isConfigurationPreview =
     isNextConfigurationPreview || location.pathname === '/watches/configuration-preview';
   useAppHeadingTitle(isConfigurationPreview ? copy.configuration : copy.heading);
-  const [adhocAlertIds, setAdhocAlertIds] = useState(() =>
-    readAdhocAlertIds(window.localStorage, basePath)
+  const [adhocAlerts, setAdhocAlerts] = useState<readonly AlertZeroPreviewAdhocAlert[]>(() =>
+    readAlertZeroPreviewAdhocAlerts(window.localStorage, basePath)
   );
+  // After a failed write the list on screen is ahead of storage, so storage is not read back over it.
+  const hasUnsavedAdhocAlerts = useRef(false);
+  useEffect(() => {
+    const synchronize = () => {
+      if (hasUnsavedAdhocAlerts.current) return;
+      const stored = readAlertZeroPreviewAdhocAlerts(window.localStorage, basePath);
+      setAdhocAlerts((previous) =>
+        JSON.stringify(previous) === JSON.stringify(stored) ? previous : stored
+      );
+    };
+    const key = getAlertZeroPreviewAdhocStorageKey(basePath);
+    // A cleared storage reports a null key.
+    const onStorage = (event: StorageEvent) => {
+      if (event.key === null || event.key === key) synchronize();
+    };
+    // The shared event also announces rule selection writes, which name another key.
+    const onChange = (event: Event) => {
+      const changedKey = (event as CustomEvent<{ key?: string } | null>).detail?.key;
+      if (changedKey === undefined || changedKey === key) synchronize();
+    };
+    window.addEventListener(ALERTZERO_PREVIEW_CHANGE_EVENT, onChange);
+    window.addEventListener('storage', onStorage);
+    window.addEventListener('focus', synchronize);
+    return () => {
+      window.removeEventListener(ALERTZERO_PREVIEW_CHANGE_EVENT, onChange);
+      window.removeEventListener('storage', onStorage);
+      window.removeEventListener('focus', synchronize);
+    };
+  }, [basePath]);
+  // A link from the Alerts page names the alert whose investigation to open.
+  const [linkedInvestigationId] = useState(() => {
+    if (isConfigurationPreview) return;
+    const alertId = new URLSearchParams(location.search).get('investigation');
+    const record = alertId ? adhocAlerts.find(({ id }) => id === alertId) : undefined;
+    return record ? getAdhocInvestigation(record).id : undefined;
+  });
   // First run opens on open alerts. A customer with rules or investigations lands on their investigations.
-  const [view, setView] = useState<'try' | 'setup' | 'home' | 'detail'>(
-    () =>
-      location.state?.view ??
-      (hasSelectedDemoRules(initialPreview?.scope, availableInvestigationRules) ||
-      adhocAlertIds.length > 0
-        ? 'home'
-        : 'try')
+  const [view, setView] = useState<'try' | 'setup' | 'home' | 'detail'>(() =>
+    linkedInvestigationId
+      ? 'detail'
+      : location.state?.view ??
+        (hasSelectedDemoRules(initialPreview?.scope, availableInvestigationRules) ||
+        adhocAlerts.length > 0
+          ? 'home'
+          : 'try')
   );
   const [resetCount, setResetCount] = useState(0);
   const [hasSetupDraft, setHasSetupDraft] = useState(false);
@@ -576,14 +626,18 @@ export const DemoPage: React.FC = () => {
   const [contextDraft, setContextDraft] = useState('');
   const [contextSaved, setContextSaved] = useState(false);
   const [stages, setStages] = useState(initialStages);
-  const [selectedId, setSelectedId] = useState('endpoint');
+  const [selectedId, setSelectedId] = useState(linkedInvestigationId ?? 'endpoint');
   const [collectionDeclined, setCollectionDeclined] = useState(false);
   const [response, setResponse] = useState<'approved' | 'declined' | undefined>();
   const visible = inScope(setup, availableInvestigationRules);
   // Alerts the customer picked come first; a rule-driven sample is not listed twice.
-  const adhocInvestigations = adhocAlertIds
-    .map(getAdhocInvestigation)
-    .filter((item): item is SampleInvestigation => item !== undefined);
+  const adhocInvestigations = [
+    ...new Map(
+      adhocAlerts
+        .map(getAdhocInvestigation)
+        .map((investigation) => [investigation.id, investigation])
+    ).values(),
+  ];
   const adhocInvestigationIds = new Set(adhocInvestigations.map(({ id }) => id));
   const homeItems = [
     ...adhocInvestigations,
@@ -614,11 +668,13 @@ export const DemoPage: React.FC = () => {
     if (!isConfigurationPreview) history.replace(INVESTIGATIONS_PATH);
     try {
       window.localStorage.removeItem(getReviewedRulesStorageKey(basePath));
-      window.localStorage.removeItem(getAdhocAlertsStorageKey(basePath));
+      window.localStorage.removeItem(getAlertZeroPreviewAdhocStorageKey(basePath));
+      window.localStorage.removeItem(getLegacyAdhocAlertsStorageKey(basePath));
     } catch {
       // Without storage access there is no reviewed-rule baseline or started investigation to clear.
     }
-    setAdhocAlertIds([]);
+    hasUnsavedAdhocAlerts.current = false;
+    setAdhocAlerts([]);
     setAcceptedRuleId(undefined);
     setView('try');
     const emptySetup = {
@@ -683,22 +739,83 @@ export const DemoPage: React.FC = () => {
     setAcceptedRuleId(undefined);
     setView('detail');
   };
+  /** Keeps a one-off investigation and reports whether this browser saved it. */
+  const recordAdhocAlert = (record: AlertZeroPreviewAdhocAlert): boolean => {
+    // After a failed write, storage may hold investigations started elsewhere that are not on screen yet.
+    const known = hasUnsavedAdhocAlerts.current
+      ? adhocAlerts.reduce(
+          (alerts, alert) => addAlertZeroPreviewAdhocAlert(alerts, alert),
+          readAlertZeroPreviewAdhocAlerts(
+            window.localStorage,
+            basePath
+          ) as readonly AlertZeroPreviewAdhocAlert[]
+        )
+      : adhocAlerts;
+    const next = addAlertZeroPreviewAdhocAlert(known, record);
+    if (next === adhocAlerts) return true;
+    setAdhocAlerts(next);
+    try {
+      writeAlertZeroPreviewAdhocAlerts(window.localStorage, basePath, next);
+      hasUnsavedAdhocAlerts.current = false;
+      return true;
+    } catch {
+      hasUnsavedAdhocAlerts.current = true;
+      notifications.toasts.addDanger(copy.adhocStorageFailed);
+      return false;
+    }
+  };
+  const openAlertInvestigation = (alertId: string) => {
+    const record = adhocAlerts.find(({ id }) => id === alertId);
+    if (record) openInvestigation(getAdhocInvestigation(record).id);
+  };
   // Picking an alert starts its investigation and goes straight to it.
   const investigateAlert = (alertId: string) => {
-    const investigation = getAdhocInvestigation(alertId);
-    if (!investigation) return;
-    if (!adhocAlertIds.includes(alertId)) {
-      const next = [...adhocAlertIds, alertId];
-      setAdhocAlertIds(next);
-      if (!writeAdhocAlertIds(window.localStorage, basePath, next)) {
-        notifications.toasts.addDanger(copy.adhocStorageFailed);
-      }
-    }
-    openInvestigation(investigation.id);
+    const sampleAlert = DEMO_OPEN_ALERTS.find(({ id }) => id === alertId);
+    if (!sampleAlert) return;
+    const record =
+      adhocAlerts.find(({ id }) => id === alertId) ??
+      toDemoAdhocAlertRecord(sampleAlert, 'open_alerts');
+    recordAdhocAlert(record);
+    openInvestigation(getAdhocInvestigation(record).id);
   };
+  /** Starts a one-off investigation of a rule's latest alert from Configuration, which the customer stays on. */
+  const investigateLatestAlert = (ruleId: string) => {
+    const rule = availableInvestigationRules.find(({ id }) => id === ruleId);
+    if (!rule) return;
+    // The sample open alerts are listed newest first, so the first match is the latest.
+    const sampleAlert = DEMO_OPEN_ALERTS.find((alert) => alert.ruleId === ruleId);
+    const record: AlertZeroPreviewAdhocAlert = sampleAlert
+      ? toDemoAdhocAlertRecord(sampleAlert, 'configuration')
+      : { id: `latest-${ruleId}`, ruleId, ruleName: rule.label, origin: 'configuration' };
+    // A rule has one latest alert, so asking again starts nothing new.
+    if (adhocAlerts.some(({ id }) => id === record.id)) {
+      notifications.toasts.addInfo(
+        i18n.translate('xpack.alertzero.poc.configuration.alreadyInvestigatingLatest', {
+          defaultMessage: 'AlertZero is already investigating the latest alert from {rule}',
+          values: { rule: rule.label },
+        })
+      );
+      return;
+    }
+    if (!recordAdhocAlert(record)) return;
+    notifications.toasts.addSuccess(
+      i18n.translate('xpack.alertzero.poc.configuration.investigatingLatest', {
+        defaultMessage: 'AlertZero is investigating the latest alert from {rule}',
+        values: { rule: rule.label },
+      })
+    );
+  };
+  const adhocRuns = useMemo(
+    () =>
+      adhocAlerts.reduce<Record<string, number>>(
+        (runs, { ruleId }) => ({ ...runs, [ruleId]: (runs[ruleId] ?? 0) + 1 }),
+        {}
+      ),
+    [adhocAlerts]
+  );
   // The alert the customer picked that opened the investigation on screen, when there is one.
-  const selectedAlert = DEMO_OPEN_ALERTS.find(
-    ({ id }) => adhocAlertIds.includes(id) && getAdhocInvestigation(id)?.id === selected.id
+  const selectedAlert = adhocAlerts.find(
+    (record) => getAdhocInvestigation(record).id === selected.id
   );
   const selectedAlertRule = availableInvestigationRules.find(
     ({ id }) => id === selectedAlert?.ruleId
@@ -742,10 +859,10 @@ export const DemoPage: React.FC = () => {
     setAcceptedRuleId(ruleId);
   };
   const alertStatuses = Object.fromEntries(
-    adhocAlertIds.flatMap((alertId): Array<[string, DemoOpenAlertStatus]> => {
-      const investigation = getAdhocInvestigation(alertId);
-      return investigation ? [[alertId, getStatus(stageOf(investigation.id))]] : [];
-    })
+    adhocAlerts.map((record): [string, DemoOpenAlertStatus] => [
+      record.id,
+      getStatus(stageOf(getAdhocInvestigation(record).id)),
+    ])
   );
   // Setup choices are saved only by Start, so going back asks before dropping them.
   const backToOpenAlerts = async () => {
@@ -825,6 +942,8 @@ export const DemoPage: React.FC = () => {
         }
         onSwitchVariant={() => history.push('/watches/configuration-preview')}
         ruleOptions={availableInvestigationRules}
+        adhocRuns={adhocRuns}
+        onInvestigateLatest={investigateLatestAlert}
         onSave={(next) => {
           if (!savePreview(next)) return false;
           setSetup(next);
@@ -832,7 +951,7 @@ export const DemoPage: React.FC = () => {
         }}
         onBack={() => {
           // With no rules and nothing picked there are no investigations to return to yet.
-          const next = includedRuleCount > 0 || adhocAlertIds.length > 0 ? 'home' : 'try';
+          const next = includedRuleCount > 0 || adhocAlerts.length > 0 ? 'home' : 'try';
           setView(next);
           history.push(INVESTIGATIONS_PATH, { setup, view: next });
         }}
@@ -929,10 +1048,7 @@ export const DemoPage: React.FC = () => {
               statuses={alertStatuses}
               showChooseRules={includedRuleCount === 0}
               onInvestigate={investigateAlert}
-              onViewInvestigation={(alertId) => {
-                const investigation = getAdhocInvestigation(alertId);
-                if (investigation) openInvestigation(investigation.id);
-              }}
+              onViewInvestigation={openAlertInvestigation}
               onChooseRules={() => setView('setup')}
             />
           </div>

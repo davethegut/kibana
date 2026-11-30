@@ -117,6 +117,10 @@ export interface DemoConfigurationProps {
   onSwitchVariant?: () => void;
   /** The rule the customer arrived from, used only by the redesigned body. */
   focusRuleId?: string;
+  /** The number of one-off investigations the customer started per rule id, used only by the redesigned body. */
+  adhocRuns?: Readonly<Record<string, number>>;
+  /** Starts a one-off investigation of a rule's latest alert; it does not wait for Save. */
+  onInvestigateLatest?: (ruleId: string) => void;
 }
 
 const normalizeSetup = (setup: DemoConfigurationSetup): DemoConfigurationSetup => ({
@@ -179,6 +183,8 @@ export const DemoConfiguration: React.FC<DemoConfigurationProps> = ({
   variant = 'current',
   onSwitchVariant,
   focusRuleId,
+  adhocRuns,
+  onInvestigateLatest,
 }) => {
   const { euiTheme } = useEuiTheme();
   const {
@@ -441,6 +447,8 @@ export const DemoConfiguration: React.FC<DemoConfigurationProps> = ({
                 }
                 onNavigate={(href) => navigateToUrl(href)}
                 focusRuleId={focusRuleId}
+                adhocRuns={adhocRuns}
+                onInvestigateLatest={onInvestigateLatest}
                 onChangeScope={(alertInvestigation) => {
                   setDraft((current) => ({ ...current, alertInvestigation }));
                   setSavedNotice(false);

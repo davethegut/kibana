@@ -27,6 +27,8 @@ export interface AlertRowActionGroupsProps {
   addToChatItems: EuiContextMenuPanelItemDescriptor[];
   alertAssigneeItems: EuiContextMenuPanelItemDescriptor[];
   alertTagItems: EuiContextMenuPanelItemDescriptor[];
+  /** Development-only AlertZero preview items; empty unless the preview is in use. */
+  alertZeroPreviewItems?: EuiContextMenuPanelItemDescriptor[];
   canCreateEndpointEventFilters: boolean;
   eventFilterItems: EuiContextMenuPanelItemDescriptor[];
   exceptionItems: EuiContextMenuPanelItemDescriptor[];
@@ -49,6 +51,7 @@ export const getAlertRowActionGroups = ({
   addToChatItems,
   alertAssigneeItems,
   alertTagItems,
+  alertZeroPreviewItems = [],
   canCreateEndpointEventFilters,
   eventFilterItems,
   exceptionItems,
@@ -66,13 +69,22 @@ export const getAlertRowActionGroups = ({
     ...(isAlert ? runAlertWorkflowItems : runDocumentWorkflowItems),
     ...(hasAgent ? osqueryItems : []),
   ];
+  // The AlertZero preview group is last here so the other positions stay stable; the menu renders it first.
   return isAlert
-    ? [statusItems, alertManagementItems, exceptionItems, responseActionItems, addToChatItems]
+    ? [
+        statusItems,
+        alertManagementItems,
+        exceptionItems,
+        responseActionItems,
+        addToChatItems,
+        alertZeroPreviewItems,
+      ]
     : [
         [],
         caseItems,
         canCreateEndpointEventFilters ? eventFilterItems : [],
         responseActionItems,
+        [],
         [],
       ];
 };
@@ -86,6 +98,7 @@ export const AlertRowActionMenu = ({
   addToChatItems,
   alertAssigneeItems,
   alertTagItems,
+  alertZeroPreviewItems,
   canCreateEndpointEventFilters,
   eventFilterItems,
   exceptionItems,
@@ -99,25 +112,34 @@ export const AlertRowActionMenu = ({
   statusItems,
 }: AlertRowActionMenuProps) => {
   const items = useMemo(() => {
-    const [statusRaw, ...restGroups] = getAlertRowActionGroups({
-      addToCaseItems,
-      addToChatItems,
-      alertAssigneeItems,
-      alertTagItems,
-      canCreateEndpointEventFilters,
-      eventFilterItems,
-      exceptionItems,
-      hasAgent,
-      isAlert,
-      osqueryItems,
-      removeFromCaseItems,
-      runAlertWorkflowItems,
-      runDocumentWorkflowItems,
-      statusItems,
-    });
+    const [statusRaw, alertMgmt, exceptions, response, chat, alertZeroPreview] =
+      getAlertRowActionGroups({
+        addToCaseItems,
+        addToChatItems,
+        alertAssigneeItems,
+        alertTagItems,
+        alertZeroPreviewItems,
+        canCreateEndpointEventFilters,
+        eventFilterItems,
+        exceptionItems,
+        hasAgent,
+        isAlert,
+        osqueryItems,
+        removeFromCaseItems,
+        runAlertWorkflowItems,
+        runDocumentWorkflowItems,
+        statusItems,
+      });
 
     return withActionIcons(
-      withGroupSeparators([withStatusDotIcons(statusRaw, ALERT_STATUS_ICON_COLORS), ...restGroups]),
+      withGroupSeparators([
+        alertZeroPreview,
+        withStatusDotIcons(statusRaw, ALERT_STATUS_ICON_COLORS),
+        alertMgmt,
+        exceptions,
+        response,
+        chat,
+      ]),
       ACTION_ICONS_BY_ID
     );
   }, [
@@ -125,6 +147,7 @@ export const AlertRowActionMenu = ({
     addToChatItems,
     alertAssigneeItems,
     alertTagItems,
+    alertZeroPreviewItems,
     canCreateEndpointEventFilters,
     eventFilterItems,
     exceptionItems,

@@ -26,6 +26,8 @@ export interface DocumentActionMenuGroupsProps {
   addToCaseItems: EuiContextMenuPanelItemDescriptor[];
   alertAssigneeItems: EuiContextMenuPanelItemDescriptor[];
   alertTagItems: EuiContextMenuPanelItemDescriptor[];
+  /** Development-only AlertZero preview items; empty unless the preview is in use. */
+  alertZeroPreviewItems?: EuiContextMenuPanelItemDescriptor[];
   documentWorkflowItems: EuiContextMenuPanelItemDescriptor[];
   endpointResponseItems: EuiContextMenuPanelItemDescriptor[];
   eventFilterItems: EuiContextMenuPanelItemDescriptor[];
@@ -51,6 +53,7 @@ export const getDocumentActionGroups = ({
   addToCaseItems,
   alertAssigneeItems,
   alertTagItems,
+  alertZeroPreviewItems = [],
   documentWorkflowItems,
   endpointResponseItems,
   eventFilterItems,
@@ -67,8 +70,8 @@ export const getDocumentActionGroups = ({
   statusItems,
 }: DocumentActionMenuGroupsProps): EuiContextMenuPanelItemDescriptor[][] => {
   if (isRemoteDocument) {
-    // Keep the same 5-tuple shape so callers can destructure unconditionally.
-    return [[], [], [], [], investigateInTimelineItems];
+    // Keep the same 6-tuple shape so callers can destructure unconditionally.
+    return [[], [], [], [], investigateInTimelineItems, []];
   }
   const alertManagementItems = [
     ...(showAlertActions ? alertAssigneeItems : []),
@@ -92,6 +95,8 @@ export const getDocumentActionGroups = ({
     exceptionActionItems,
     responseActionItems,
     investigateInTimelineItems,
+    // The AlertZero preview group is last here so the other positions stay stable; the menu renders it first.
+    showAlertActions ? alertZeroPreviewItems : [],
   ];
 };
 
@@ -109,6 +114,7 @@ export const DocumentDetailsActionMenu = ({
   alertAssigneePanels,
   alertTagItems,
   alertTagPanels,
+  alertZeroPreviewItems,
   documentWorkflowItems,
   endpointResponseItems,
   eventFilterItems,
@@ -132,6 +138,7 @@ export const DocumentDetailsActionMenu = ({
       addToCaseItems,
       alertAssigneeItems,
       alertTagItems,
+      alertZeroPreviewItems,
       documentWorkflowItems,
       endpointResponseItems,
       eventFilterItems,
@@ -148,9 +155,10 @@ export const DocumentDetailsActionMenu = ({
       statusItems,
     });
 
-    const [statusRaw, alertMgmt, exceptions, response, timeline] = rawGroups;
+    const [statusRaw, alertMgmt, exceptions, response, timeline, alertZeroPreview] = rawGroups;
     return withActionIcons(
       withGroupSeparators([
+        alertZeroPreview,
         withStatusDotIcons(statusRaw, ALERT_STATUS_ICON_COLORS),
         alertMgmt,
         exceptions,
@@ -163,6 +171,7 @@ export const DocumentDetailsActionMenu = ({
     addToCaseItems,
     alertAssigneeItems,
     alertTagItems,
+    alertZeroPreviewItems,
     documentWorkflowItems,
     endpointResponseItems,
     eventFilterItems,

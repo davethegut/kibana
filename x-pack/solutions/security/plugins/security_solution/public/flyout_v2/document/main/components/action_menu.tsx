@@ -47,6 +47,8 @@ export interface ActionMenuGroupsProps {
   addToCaseItems: EuiContextMenuPanelItemDescriptor[];
   alertAssigneeItems: EuiContextMenuPanelItemDescriptor[];
   alertTagItems: EuiContextMenuPanelItemDescriptor[];
+  /** Development-only AlertZero preview items; empty unless the preview is in use. */
+  alertZeroPreviewItems?: EuiContextMenuPanelItemDescriptor[];
   documentWorkflowItems: EuiContextMenuPanelItemDescriptor[];
   endpointResponseItems: EuiContextMenuPanelItemDescriptor[];
   exceptionItems: EuiContextMenuPanelItemDescriptor[];
@@ -65,8 +67,9 @@ export interface ActionMenuGroupsProps {
 
 /**
  * Returns the raw action groups for the document flyout Take Action menu, in the order they
- * are rendered. Each entry is an array of items for one group; empty arrays are included so
- * the parent can replace its `hasItems` check with
+ * are rendered, except the development-only AlertZero preview group: it is last here so the
+ * other positions stay stable, and the menu renders it first. Each entry is an array of items
+ * for one group; empty arrays are included so the parent can replace its `hasItems` check with
  * `getActionGroups(props).some(g => g.length > 0)` and guarantee it always agrees with what
  * the menu actually renders.
  */
@@ -74,6 +77,7 @@ export const getActionGroups = ({
   addToCaseItems,
   alertAssigneeItems,
   alertTagItems,
+  alertZeroPreviewItems = [],
   documentWorkflowItems,
   endpointResponseItems,
   exceptionItems,
@@ -110,6 +114,8 @@ export const getActionGroups = ({
     !isRemoteDocument && !isAlert ? noteItems : [],
     isInSecurityApp ? investigateInTimelineItems : [],
     !isInSecurityApp ? exploreItems : [],
+    // The preview belongs to the Alerts page, so the same flyout in Discover does not show it.
+    !isRemoteDocument && isAlert && isInSecurityApp ? alertZeroPreviewItems : [],
   ];
 };
 
@@ -149,6 +155,7 @@ export const ActionMenu = ({
   alertAssigneePanels,
   alertTagItems,
   alertTagPanels,
+  alertZeroPreviewItems,
   documentWorkflowItems,
   endpointResponseItems,
   exceptionItems,
@@ -169,27 +176,30 @@ export const ActionMenu = ({
   statusPanels,
 }: ActionMenuProps) => {
   const items = useMemo(() => {
-    const [statusRaw, alertMgmt, exceptions, response, notes, timeline, explore] = getActionGroups({
-      addToCaseItems,
-      alertAssigneeItems,
-      alertTagItems,
-      documentWorkflowItems,
-      endpointResponseItems,
-      exceptionItems,
-      exploreItems,
-      hostIsolationItems,
-      investigateInTimelineItems,
-      isAlert,
-      isInSecurityApp,
-      isRemoteDocument,
-      noteItems,
-      osqueryAvailable,
-      osqueryItems,
-      runAlertWorkflowItems,
-      statusItems,
-    });
+    const [statusRaw, alertMgmt, exceptions, response, notes, timeline, explore, alertZeroPreview] =
+      getActionGroups({
+        addToCaseItems,
+        alertAssigneeItems,
+        alertTagItems,
+        alertZeroPreviewItems,
+        documentWorkflowItems,
+        endpointResponseItems,
+        exceptionItems,
+        exploreItems,
+        hostIsolationItems,
+        investigateInTimelineItems,
+        isAlert,
+        isInSecurityApp,
+        isRemoteDocument,
+        noteItems,
+        osqueryAvailable,
+        osqueryItems,
+        runAlertWorkflowItems,
+        statusItems,
+      });
 
     const orderedItems = withGroupSeparators([
+      alertZeroPreview,
       withStatusDotIcons(statusRaw, ALERT_STATUS_ICON_COLORS),
       alertMgmt,
       exceptions,
@@ -208,6 +218,7 @@ export const ActionMenu = ({
     addToCaseItems,
     alertAssigneeItems,
     alertTagItems,
+    alertZeroPreviewItems,
     documentWorkflowItems,
     endpointResponseItems,
     exceptionItems,

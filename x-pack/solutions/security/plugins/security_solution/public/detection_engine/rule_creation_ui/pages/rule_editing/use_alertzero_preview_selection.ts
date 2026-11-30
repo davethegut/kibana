@@ -9,9 +9,12 @@ import { useCallback, useMemo, useSyncExternalStore } from 'react';
 import { useLocation } from 'react-router-dom';
 import {
   ALERTZERO_PREVIEW_CHANGE_EVENT,
+  getAlertZeroPreviewAdhocStorageKey,
   getAlertZeroPreviewStorageKey,
+  readAlertZeroPreviewAdhocAlerts,
   readAlertZeroPreviewState,
 } from '@kbn/alertzero-common';
+import type { AlertZeroPreviewAdhocAlert } from '@kbn/alertzero-common';
 import { useKibana } from '../../../../common/lib/kibana';
 
 export interface AlertZeroPreviewSelection {
@@ -53,6 +56,40 @@ export const getAlertZeroPreviewSelection = ({
   };
 };
 
+export interface AlertZeroPreviewUsage {
+  /** True only in a development build that has the preview flag in the URL, a saved selection or a one-off investigation. */
+  isInUse: boolean;
+  /** The alerts the customer asked AlertZero to investigate once. Empty when the preview is not in use. */
+  adhocAlerts: readonly AlertZeroPreviewAdhocAlert[];
+}
+
+const NOT_IN_USE: AlertZeroPreviewUsage = { isInUse: false, adhocAlerts: [] };
+
+/** Decides whether the Alerts page shows the preview: the Detection rules conditions, or a one-off investigation already started. */
+export const getAlertZeroPreviewUsage = ({
+  rawSelection,
+  rawAdhocAlerts,
+  basePath,
+  search,
+  isDevelopment,
+}: {
+  rawSelection: string | null;
+  rawAdhocAlerts: string | null;
+  basePath: string;
+  search: string;
+  isDevelopment: boolean;
+}): AlertZeroPreviewUsage => {
+  if (!isDevelopment) return NOT_IN_USE;
+  const adhocAlerts = readAlertZeroPreviewAdhocAlerts({ getItem: () => rawAdhocAlerts }, basePath);
+  const { isActive } = getAlertZeroPreviewSelection({
+    raw: rawSelection,
+    basePath,
+    search,
+    isDevelopment,
+  });
+  return isActive || adhocAlerts.length > 0 ? { isInUse: true, adhocAlerts } : NOT_IN_USE;
+};
+
 const readRawState = (key: string): string | null => {
   try {
     return window.localStorage.getItem(key);
@@ -61,12 +98,7 @@ const readRawState = (key: string): string | null => {
   }
 };
 
-/** Follows the raw saved preview state for a space, across tabs and after a write in this tab. */
-export const useAlertZeroPreviewStoredState = (
-  basePath: string,
-  enabled: boolean
-): string | null => {
-  const key = getAlertZeroPreviewStorageKey(basePath);
+const useStoredValue = (key: string, enabled: boolean): string | null => {
   const subscribe = useCallback(
     (onChange: () => void) => {
       if (!enabled) return () => {};
@@ -88,6 +120,10 @@ export const useAlertZeroPreviewStoredState = (
   return useSyncExternalStore(subscribe, getSnapshot);
 };
 
+/** Follows the raw saved preview state for a space, across tabs and after a write in this tab. */
+export const useAlertZeroPreviewStoredState = (basePath: string, enabled: boolean): string | null =>
+  useStoredValue(getAlertZeroPreviewStorageKey(basePath), enabled);
+
 /** Returns the development-only AlertZero preview selection saved in this browser for the current space. */
 export const useAlertZeroPreviewSelection = (): AlertZeroPreviewSelection => {
   const basePath = useKibana().services.http.basePath.get();
@@ -97,5 +133,25 @@ export const useAlertZeroPreviewSelection = (): AlertZeroPreviewSelection => {
   return useMemo(
     () => getAlertZeroPreviewSelection({ raw, basePath, search, isDevelopment }),
     [basePath, isDevelopment, raw, search]
+  );
+};
+
+/** Returns whether the development-only AlertZero preview is in use in this browser for the current space, with its one-off investigations. */
+export const useAlertZeroPreviewUsage = (): AlertZeroPreviewUsage => {
+  const { http } = useKibana().services;
+  const isDevelopment = process.env.NODE_ENV === 'development';
+  // Every alert row and flyout calls this, so nothing is read outside a development build.
+  const basePath = isDevelopment ? http.basePath.get() : '';
+  const rawSelection = useAlertZeroPreviewStoredState(basePath, isDevelopment);
+  const rawAdhocAlerts = useStoredValue(
+    getAlertZeroPreviewAdhocStorageKey(basePath),
+    isDevelopment
+  );
+  // The alert flyout can render outside the page's router, so the flag is read from the address bar.
+  const search = isDevelopment ? window.location.search : '';
+  return useMemo(
+    () =>
+      getAlertZeroPreviewUsage({ rawSelection, rawAdhocAlerts, basePath, search, isDevelopment }),
+    [basePath, isDevelopment, rawAdhocAlerts, rawSelection, search]
   );
 };

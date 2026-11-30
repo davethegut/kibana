@@ -18,7 +18,7 @@ import { createDefaultDemoAlertInvestigation } from './demo_alert_investigation'
 
 const mockKibanaServices = {
   application: { navigateToUrl: jest.fn() },
-  http: { basePath: { prepend: jest.fn((path: string) => path) } },
+  http: { basePath: { get: jest.fn(() => ''), prepend: jest.fn((path: string) => path) } },
   overlays: { openConfirm: jest.fn() },
   appParams: { history: { block: jest.fn() } },
 };
@@ -480,5 +480,68 @@ describe('DemoConfiguration', () => {
       expect.objectContaining({ hasUnsavedChanges: true })
     );
     expect(mockKibanaServices.overlays.openConfirm).not.toHaveBeenCalled();
+  });
+
+  describe('one-off investigations in the redesigned body', () => {
+    const onDemandOptions = [
+      ...ruleOptions,
+      { id: 'network', label: 'Potential network beaconing', enabled: true, alertsLast24h: 0 },
+    ];
+    const renderNextConfiguration = () => {
+      const onSave = jest.fn<void | boolean, [DemoConfigurationSetup]>();
+      const onInvestigateLatest = jest.fn();
+      render(
+        <I18nProvider>
+          <EuiProvider>
+            <DemoConfiguration
+              variant="next"
+              setup={savedSetup}
+              ruleOptions={onDemandOptions}
+              adhocRuns={{ endpoint: 1, network: 2 }}
+              onInvestigateLatest={onInvestigateLatest}
+              onSave={onSave}
+              onBack={jest.fn()}
+            />
+          </EuiProvider>
+        </I18nProvider>
+      );
+      return { onSave, onInvestigateLatest };
+    };
+
+    beforeEach(() => window.localStorage.clear());
+
+    it('starts a one-off investigation without waiting for Save or changing the draft', async () => {
+      const { onSave, onInvestigateLatest } = renderNextConfiguration();
+
+      expect(screen.getByTestId('alertZeroPocNextRuleRuns-endpoint')).toHaveTextContent(
+        '1 investigation started by you'
+      );
+      await userEvent.click(screen.getByTestId('alertZeroPocNextInvestigateLatest-endpoint'));
+
+      expect(onInvestigateLatest).toHaveBeenCalledWith('endpoint');
+      expect(onSave).not.toHaveBeenCalled();
+      expect(screen.queryByTestId('alertZeroPocConfigurationUnsaved')).not.toBeInTheDocument();
+      expect(screen.getByTestId('alertZeroPocConfigurationSave')).toBeDisabled();
+    });
+
+    it('adds a rule investigated on demand to the selection only on Save', async () => {
+      const { onSave } = renderNextConfiguration();
+
+      await userEvent.click(screen.getByTestId('alertZeroPocNextInvestigateAutomatically-network'));
+
+      expect(onSave).not.toHaveBeenCalled();
+      expect(screen.getByTestId('alertZeroPocConfigurationUnsaved')).toBeInTheDocument();
+      expect(screen.getByTestId('alertZeroPocNextSelectedRule-network')).toBeInTheDocument();
+      expect(screen.queryByTestId('alertZeroPocNextOnDemand')).not.toBeInTheDocument();
+
+      await userEvent.click(screen.getByTestId('alertZeroPocConfigurationSave'));
+
+      expect(onSave).toHaveBeenCalledTimes(1);
+      expect(onSave.mock.calls[0][0].alertInvestigation?.ruleIds).toEqual([
+        'endpoint',
+        'identity',
+        'network',
+      ]);
+    });
   });
 });

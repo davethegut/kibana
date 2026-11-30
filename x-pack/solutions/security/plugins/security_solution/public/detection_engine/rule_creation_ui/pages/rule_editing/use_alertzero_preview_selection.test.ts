@@ -8,13 +8,18 @@
 import { act, renderHook } from '@testing-library/react';
 import {
   createAlertZeroPreviewState,
+  getAlertZeroPreviewAdhocStorageKey,
   getAlertZeroPreviewStorageKey,
+  writeAlertZeroPreviewAdhocAlerts,
   writeAlertZeroPreviewState,
 } from '@kbn/alertzero-common';
+import type { AlertZeroPreviewAdhocAlert } from '@kbn/alertzero-common';
 import {
   getAlertZeroPreviewSelection,
+  getAlertZeroPreviewUsage,
   useAlertZeroPreviewSelection,
   useAlertZeroPreviewStoredState,
+  useAlertZeroPreviewUsage,
 } from './use_alertzero_preview_selection';
 
 jest.mock('react-router-dom', () => ({
@@ -172,5 +177,117 @@ describe('useAlertZeroPreviewSelection', () => {
     rerender();
     expect(result.current).toBe(first);
     getItem.mockRestore();
+  });
+});
+
+const adhocAlert: AlertZeroPreviewAdhocAlert = {
+  id: 'alert-1',
+  ruleId: 'rule-1',
+  ruleName: 'Rule one',
+  origin: 'alerts_page',
+};
+const usage = (overrides: Partial<Parameters<typeof getAlertZeroPreviewUsage>[0]>) =>
+  getAlertZeroPreviewUsage({
+    rawSelection: null,
+    rawAdhocAlerts: null,
+    basePath,
+    search: '',
+    isDevelopment: true,
+    ...overrides,
+  });
+
+describe('getAlertZeroPreviewUsage', () => {
+  it('is not in use outside a development build, whatever was saved', () => {
+    const result = usage({
+      rawSelection: rawState(['rule-1']),
+      rawAdhocAlerts: JSON.stringify([adhocAlert]),
+      search: '?alertZeroPreview=true',
+      isDevelopment: false,
+    });
+
+    expect(result.isInUse).toBe(false);
+    expect(result.adhocAlerts).toEqual([]);
+  });
+
+  it('is not in use with no flag, no selected rules and no one-off investigation', () => {
+    expect(usage({}).isInUse).toBe(false);
+    expect(usage({ rawSelection: rawState([]), rawAdhocAlerts: '[]' }).isInUse).toBe(false);
+    expect(usage({ rawSelection: '{broken', rawAdhocAlerts: '{broken' }).isInUse).toBe(false);
+    expect(usage({ search: '?alertZeroPreview=false' }).isInUse).toBe(false);
+  });
+
+  it('is in use with the flag alone', () => {
+    expect(usage({ search: '?alertZeroPreview=true' })).toEqual({ isInUse: true, adhocAlerts: [] });
+  });
+
+  it('is in use with a saved selection alone, even a paused one', () => {
+    expect(usage({ rawSelection: rawState(['rule-1']) }).isInUse).toBe(true);
+    expect(usage({ rawSelection: rawState(['rule-1'], false) }).isInUse).toBe(true);
+  });
+
+  it('is in use with a one-off investigation alone, and reports it', () => {
+    expect(usage({ rawAdhocAlerts: JSON.stringify([adhocAlert]) })).toEqual({
+      isInUse: true,
+      adhocAlerts: [adhocAlert],
+    });
+  });
+
+  it('leaves the Detection rules decision as it was: a one-off investigation does not switch it on', () => {
+    expect(select({ raw: rawState([]) }).isActive).toBe(false);
+  });
+});
+
+describe('useAlertZeroPreviewUsage', () => {
+  const nodeEnv = process.env.NODE_ENV;
+  beforeEach(() => window.localStorage.clear());
+  afterEach(() => {
+    process.env.NODE_ENV = nodeEnv;
+    jest.restoreAllMocks();
+  });
+
+  it('reports nothing outside a development build, without reading storage', () => {
+    writeAlertZeroPreviewAdhocAlerts(window.localStorage, basePath, [adhocAlert]);
+    const getItem = jest.spyOn(Storage.prototype, 'getItem');
+    const { result, rerender } = renderHook(() => useAlertZeroPreviewUsage());
+    const first = result.current;
+
+    expect(first).toEqual({ isInUse: false, adhocAlerts: [] });
+    expect(getItem).not.toHaveBeenCalled();
+
+    rerender();
+    expect(result.current).toBe(first);
+  });
+
+  it('follows one-off investigations and the saved selection of this space in a development build', () => {
+    process.env.NODE_ENV = 'development';
+    const { result } = renderHook(() => useAlertZeroPreviewUsage());
+    expect(result.current.isInUse).toBe(false);
+
+    act(() => writeAlertZeroPreviewAdhocAlerts(window.localStorage, '/s/other', [adhocAlert]));
+    expect(result.current.isInUse).toBe(false);
+
+    act(() => writeAlertZeroPreviewAdhocAlerts(window.localStorage, basePath, [adhocAlert]));
+    expect(result.current).toEqual({ isInUse: true, adhocAlerts: [adhocAlert] });
+
+    // Another tab clearing the list reaches this tab only as a storage event.
+    const key = getAlertZeroPreviewAdhocStorageKey(basePath);
+    window.localStorage.removeItem(key);
+    act(() => {
+      window.dispatchEvent(new StorageEvent('storage', { key }));
+    });
+    expect(result.current.isInUse).toBe(false);
+
+    act(() =>
+      writeAlertZeroPreviewState(window.localStorage, basePath, {
+        ...createAlertZeroPreviewState(),
+        scope: {
+          enabled: true,
+          mode: 'selected',
+          ruleIds: ['rule-1'],
+          excludeBuildingBlocks: false,
+        },
+      })
+    );
+    expect(result.current).toEqual({ isInUse: true, adhocAlerts: [] });
   });
 });

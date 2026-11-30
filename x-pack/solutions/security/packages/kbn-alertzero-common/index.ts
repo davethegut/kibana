@@ -23,6 +23,13 @@ export {
   writeAlertZeroPreviewState,
 } from './configuration_preview';
 export type { AlertZeroPreviewRule, AlertZeroPreviewState } from './configuration_preview';
+export {
+  addAlertZeroPreviewAdhocAlert,
+  getAlertZeroPreviewAdhocStorageKey,
+  readAlertZeroPreviewAdhocAlerts,
+  writeAlertZeroPreviewAdhocAlerts,
+} from './adhoc_alerts_preview';
+export type { AlertZeroPreviewAdhocAlert } from './adhoc_alerts_preview';
 
 export {
   API_VERSIONS,
