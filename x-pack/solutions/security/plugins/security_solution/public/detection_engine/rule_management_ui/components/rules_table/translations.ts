@@ -109,3 +109,40 @@ export const gapStatusTooltipFilled = (duration: string) =>
     defaultMessage: 'Filled: {duration}',
     values: { duration },
   });
+
+// AlertZero preview column, shown only in development builds
+export const ALERTZERO_PREVIEW_COLUMN = i18n.translate(
+  'xpack.securitySolution.detectionEngine.rules.columns.alertZeroPreview.header',
+  {
+    defaultMessage: 'AlertZero',
+  }
+);
+
+export const ALERTZERO_PREVIEW_BADGE = i18n.translate(
+  'xpack.securitySolution.detectionEngine.rules.columns.alertZeroPreview.badge',
+  {
+    defaultMessage: 'AlertZero',
+  }
+);
+
+export const ALERTZERO_PREVIEW_TOOLTIP = i18n.translate(
+  'xpack.securitySolution.detectionEngine.rules.columns.alertZeroPreview.tooltip',
+  {
+    defaultMessage: 'AlertZero investigates new alerts from this rule. Local preview.',
+  }
+);
+
+export const ALERTZERO_PREVIEW_RULE_DISABLED_TOOLTIP = i18n.translate(
+  'xpack.securitySolution.detectionEngine.rules.columns.alertZeroPreview.ruleDisabledTooltip',
+  {
+    defaultMessage:
+      'This rule is disabled, so AlertZero has no new alerts to investigate. Local preview.',
+  }
+);
+
+export const ALERTZERO_PREVIEW_PAUSED_TOOLTIP = i18n.translate(
+  'xpack.securitySolution.detectionEngine.rules.columns.alertZeroPreview.pausedTooltip',
+  {
+    defaultMessage: 'AlertZero is paused. Local preview.',
+  }
+);

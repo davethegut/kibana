@@ -32,6 +32,7 @@ import {
 } from '../../../../common/components/toolbar/bulk_actions/translations';
 import { FLYOUT_FOOTER_DROPDOWN_BUTTON_TEST_ID } from './test_ids';
 import { SECURITY_FEATURE_ID } from '../../../../../common/constants';
+import type { UseAlertZeroPreviewAlertActionParams } from '../../../../detections/components/alerts_table/timeline_actions/use_alertzero_preview_alert_action';
 
 jest.mock('../../../../common/components/endpoint/host_isolation');
 jest.mock('../../../../common/components/endpoint/responder');
@@ -58,6 +59,25 @@ jest.mock(
   () => ({
     useRunDocumentWorkflowPanel: (...args: unknown[]) => mockUseRunDocumentWorkflowPanel(...args),
   })
+);
+
+const mockAlertZeroPreviewItems = jest.fn();
+jest.mock(
+  '../../../../detections/components/alerts_table/timeline_actions/use_alertzero_preview_alert_action',
+  () => {
+    const actual = jest.requireActual(
+      '../../../../detections/components/alerts_table/timeline_actions/use_alertzero_preview_alert_action'
+    );
+    return {
+      ...actual,
+      // The real hook always runs, so every other test covers the menu with the preview off.
+      useAlertZeroPreviewAlertAction: (params: UseAlertZeroPreviewAlertActionParams) => {
+        const real = actual.useAlertZeroPreviewAlertAction(params);
+        const items = mockAlertZeroPreviewItems(params);
+        return items ? { alertZeroPreviewActionItems: items } : real;
+      },
+    };
+  }
 );
 
 jest.mock('../../../../detections/components/user_info', () => ({
@@ -595,6 +615,95 @@ describe('take action dropdown', () => {
         expect(wrapper.find('[data-test-subj="add-to-case-action"]').exists()).toBeTruthy();
         expect(wrapper.find('[data-test-subj="acknowledged-alert-status"]').exists()).toBeTruthy();
       });
+    });
+  });
+
+  describe('AlertZero preview action', () => {
+    const previewItem = {
+      key: 'alertZeroPreviewInvestigateAlert',
+      'data-test-subj': 'alertZeroPreviewInvestigateAlert',
+      name: 'Investigate with AlertZero',
+      onClick: jest.fn(),
+    };
+
+    beforeEach(() => {
+      (useUserPrivileges as jest.Mock).mockReturnValue({
+        ...getUserPrivilegesMockDefaultValue(),
+        timelinePrivileges: { read: true },
+      });
+    });
+
+    afterEach(() => {
+      mockAlertZeroPreviewItems.mockReset();
+    });
+
+    const openMenu = (props: TakeActionDropdownProps): ReactWrapper => {
+      const wrapper = mount(
+        <TestProviders>
+          <TakeActionDropdown {...props} />
+        </TestProviders>
+      );
+      wrapper
+        .find(`button[data-test-subj="${FLYOUT_FOOTER_DROPDOWN_BUTTON_TEST_ID}"]`)
+        .simulate('click');
+      return wrapper;
+    };
+    const menuItems = (wrapper: ReactWrapper): string[] =>
+      wrapper
+        .update()
+        .find('button[role="menuitem"]')
+        .map((item) => item.text());
+
+    it('should render the preview item first, from the alert already in the flyout', async () => {
+      mockAlertZeroPreviewItems.mockReturnValue([previewItem]);
+
+      const wrapper = openMenu(defaultProps);
+
+      await waitFor(() => {
+        expect(menuItems(wrapper)[0]).toEqual('Investigate with AlertZero');
+      });
+      expect(menuItems(wrapper)).toContain('Add to case');
+      expect(mockAlertZeroPreviewItems).toHaveBeenCalledWith(
+        expect.objectContaining({
+          alertId: '5d1d53da502f56aacc14c3cb5c669363d102b31f99822e5d369d4804ed370a31',
+          ecsData: expect.arrayContaining([
+            {
+              field: 'kibana.alert.rule.uuid',
+              value: ['b69d086c-325a-4f46-b17b-fb6d227006ba'],
+            },
+          ]),
+          onMenuItemClick: expect.any(Function),
+        })
+      );
+    });
+
+    it('should not render the preview item for a remote alert', async () => {
+      mockAlertZeroPreviewItems.mockReturnValue([previewItem]);
+
+      const wrapper = openMenu({
+        ...defaultProps,
+        dataAsNestedObject: {
+          ...getDetectionAlertMock(),
+          _index: 'remote-cluster:.alerts-security.alerts-default',
+        },
+        searchHit: {
+          _id: 'test-id',
+          _index: 'remote-cluster:.alerts-security.alerts-default',
+        } as SearchHit,
+      });
+
+      await waitFor(() => {
+        expect(menuItems(wrapper)).toEqual(['Investigate in Timeline']);
+      });
+    });
+
+    it('should add nothing to the menu while the preview is not in use', async () => {
+      const wrapper = openMenu(defaultProps);
+
+      await waitFor(() => {
+        expect(menuItems(wrapper)).toContain('Add to case');
+      });
+      expect(menuItems(wrapper).filter((name) => name.includes('AlertZero'))).toEqual([]);
     });
   });
 });

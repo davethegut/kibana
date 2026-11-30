@@ -35,6 +35,7 @@ import { useKibana } from '../../../../common/lib/kibana';
 import { getOsqueryActionItem } from '../../../../detections/components/osquery/osquery_action_item';
 import { useAlertTagsActions } from '../../../../detections/components/alerts_table/timeline_actions/use_alert_tags_actions';
 import { useAlertAssigneesActions } from '../../../../detections/components/alerts_table/timeline_actions/use_alert_assignees_actions';
+import { useAlertZeroPreviewAlertAction } from '../../../../detections/components/alerts_table/timeline_actions/use_alertzero_preview_alert_action';
 import { DocumentDetailsActionMenu, getDocumentActionGroups } from './document_details_action_menu';
 
 const TAKE_ACTION = i18n.translate('xpack.securitySolution.flyout.footer.takeActionButtonLabel', {
@@ -329,6 +330,17 @@ export const TakeActionDropdown = memo(
         documentIds,
       });
 
+    const alertFields = useMemo(
+      () =>
+        dataFormattedForFieldBrowser?.map(({ field, values }) => ({ field, value: values })) ?? [],
+      [dataFormattedForFieldBrowser]
+    );
+    const { alertZeroPreviewActionItems } = useAlertZeroPreviewAlertAction({
+      alertId: alertSummaryData.eventId,
+      ecsData: alertFields,
+      onMenuItemClick,
+    });
+
     const showAlertActions = !isEvent && Boolean(alertSummaryData.ruleId);
     const showEventFilter = Boolean(
       !showAlertActions && isEndpointEvent && canCreateEndpointEventFilters
@@ -340,6 +352,7 @@ export const TakeActionDropdown = memo(
           addToCaseItems: addToCaseActionItems,
           alertAssigneeItems: alertAssigneesItems,
           alertTagItems: alertTagsItems,
+          alertZeroPreviewItems: alertZeroPreviewActionItems,
           documentWorkflowItems: documentWorkflowMenuItem,
           endpointResponseItems: endpointResponseActionsConsoleItems,
           eventFilterItems: eventFilterActionItems,
@@ -359,6 +372,7 @@ export const TakeActionDropdown = memo(
         addToCaseActionItems,
         alertAssigneesItems,
         alertTagsItems,
+        alertZeroPreviewActionItems,
         documentWorkflowMenuItem,
         endpointResponseActionsConsoleItems,
         eventFilterActionItems,
@@ -409,6 +423,7 @@ export const TakeActionDropdown = memo(
           alertAssigneePanels={alertAssigneesPanels}
           alertTagItems={alertTagsItems}
           alertTagPanels={alertTagsPanels}
+          alertZeroPreviewItems={alertZeroPreviewActionItems}
           documentWorkflowItems={documentWorkflowMenuItem}
           endpointResponseItems={endpointResponseActionsConsoleItems}
           eventFilterItems={eventFilterActionItems}

@@ -21,6 +21,7 @@ import { useAlertsActions } from '../../../../detections/components/alerts_table
 import { useAlertAssigneesActions } from '../../../../detections/components/alerts_table/timeline_actions/use_alert_assignees_actions';
 import { useAlertTagsActions } from '../../../../detections/components/alerts_table/timeline_actions/use_alert_tags_actions';
 import { useAlertExceptionActions } from '../../../../detections/components/alerts_table/timeline_actions/use_add_exception_actions';
+import { useAlertZeroPreviewAlertAction } from '../../../../detections/components/alerts_table/timeline_actions/use_alertzero_preview_alert_action';
 import { useInvestigateInTimeline } from '../../../../detections/components/alerts_table/timeline_actions/use_investigate_in_timeline';
 import { useIsInSecurityApp } from '../../../../common/hooks/is_in_security_app';
 import { useRunAlertWorkflowPanel } from '../../../../detections/components/alerts_table/timeline_actions/use_run_alert_workflow_panel';
@@ -273,6 +274,12 @@ export const TakeActionButton = memo(
       onAddExceptionTypeClick: handleOpenAddRuleException,
     });
 
+    const { alertZeroPreviewActionItems } = useAlertZeroPreviewAlertAction({
+      alertId: documentId,
+      ecsData: nonEcsData,
+      onMenuItemClick: closePopoverHandler,
+    });
+
     const osqueryAvailableFlag = Boolean(osqueryAvailable);
     const hasItems = useMemo(
       () =>
@@ -280,6 +287,7 @@ export const TakeActionButton = memo(
           addToCaseItems: addToCaseActionItems,
           alertAssigneeItems: alertAssigneesItems,
           alertTagItems: alertTagsItems,
+          alertZeroPreviewItems: alertZeroPreviewActionItems,
           documentWorkflowItems: documentWorkflowMenuItem,
           endpointResponseItems: endpointResponseActionsConsoleItems,
           exceptionItems: exceptionActionItems,
@@ -299,6 +307,7 @@ export const TakeActionButton = memo(
         addToCaseActionItems,
         alertAssigneesItems,
         alertTagsItems,
+        alertZeroPreviewActionItems,
         documentWorkflowMenuItem,
         endpointResponseActionsConsoleItems,
         exceptionActionItems,
@@ -363,6 +372,7 @@ export const TakeActionButton = memo(
             alertAssigneePanels={alertAssigneesPanels}
             alertTagItems={alertTagsItems}
             alertTagPanels={alertTagsPanels}
+            alertZeroPreviewItems={alertZeroPreviewActionItems}
             documentWorkflowItems={documentWorkflowMenuItem}
             endpointResponseItems={endpointResponseActionsConsoleItems}
             exceptionItems={exceptionActionItems}

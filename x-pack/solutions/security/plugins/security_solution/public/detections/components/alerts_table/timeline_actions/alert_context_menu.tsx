@@ -54,6 +54,7 @@ import { REMOVE_FROM_CASE_ACTION_ID } from '../../../../common/constants/action_
 import { useAlertTagsActions } from './use_alert_tags_actions';
 import { useAlertAssigneesActions } from './use_alert_assignees_actions';
 import { useAddToChatAction } from './use_add_to_chat_action';
+import { useAlertZeroPreviewAlertAction } from './use_alertzero_preview_alert_action';
 import { timelineDefaults } from '../../../../timelines/store/defaults';
 import { AlertRowActionMenu, getAlertRowActionGroups } from './action_menu/alert_row_action_menu';
 
@@ -259,6 +260,12 @@ const AlertContextMenuComponent: React.FC<AlertContextMenuProps> = ({
     alertId: ecsRowData._id,
   });
 
+  const { alertZeroPreviewActionItems } = useAlertZeroPreviewAlertAction({
+    alertId: ecsRowData._id,
+    ecsData: flattenedEcsData,
+    onMenuItemClick,
+  });
+
   const removeFromCaseItems = useMemo(
     () =>
       onRemoveFromCase
@@ -286,6 +293,7 @@ const AlertContextMenuComponent: React.FC<AlertContextMenuProps> = ({
         addToChatItems: addToChatActionItems,
         alertAssigneeItems: alertAssigneesItems,
         alertTagItems: alertTagsItems,
+        alertZeroPreviewItems: alertZeroPreviewActionItems,
         canCreateEndpointEventFilters,
         eventFilterItems: eventFilterActionItems,
         exceptionItems: exceptionActionItems,
@@ -302,6 +310,7 @@ const AlertContextMenuComponent: React.FC<AlertContextMenuProps> = ({
       addToChatActionItems,
       alertAssigneesItems,
       alertTagsItems,
+      alertZeroPreviewActionItems,
       canCreateEndpointEventFilters,
       eventFilterActionItems,
       exceptionActionItems,
@@ -385,6 +394,7 @@ const AlertContextMenuComponent: React.FC<AlertContextMenuProps> = ({
               addToChatItems={addToChatActionItems}
               alertAssigneeItems={alertAssigneesItems}
               alertTagItems={alertTagsItems}
+              alertZeroPreviewItems={alertZeroPreviewActionItems}
               canCreateEndpointEventFilters={canCreateEndpointEventFilters}
               eventFilterItems={eventFilterActionItems}
               exceptionItems={exceptionActionItems}

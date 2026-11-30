@@ -6,7 +6,7 @@
  */
 
 import React from 'react';
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import type { DataTableRecord } from '@kbn/discover-utils';
 import type { EcsSecurityExtension as Ecs } from '@kbn/securitysolution-ecs';
 import { useAddToCaseActions } from '../../../../detections/components/alerts_table/timeline_actions/use_add_to_case_actions';
@@ -22,6 +22,7 @@ import { useFlyoutTelemetry } from '../../../shared/hooks/use_flyout_telemetry';
 import { FLYOUT_ACTION, FLYOUT_TYPE } from '../../../../common/lib/telemetry';
 import { TakeActionButton } from './take_action_button';
 import { FLYOUT_FOOTER_DROPDOWN_BUTTON_TEST_ID } from './test_ids';
+import type { UseAlertZeroPreviewAlertActionParams } from '../../../../detections/components/alerts_table/timeline_actions/use_alertzero_preview_alert_action';
 
 const mockReportActionClicked = jest.fn();
 jest.mock('../../../shared/hooks/use_flyout_telemetry');
@@ -97,6 +98,25 @@ jest.mock(
   () => ({
     AddExceptionFlyoutWrapper: () => <div data-test-subj="addExceptionFlyoutWrapper" />,
   })
+);
+
+const mockAlertZeroPreviewItems = jest.fn();
+jest.mock(
+  '../../../../detections/components/alerts_table/timeline_actions/use_alertzero_preview_alert_action',
+  () => {
+    const actual = jest.requireActual(
+      '../../../../detections/components/alerts_table/timeline_actions/use_alertzero_preview_alert_action'
+    );
+    return {
+      ...actual,
+      // The real hook always runs, so every other test covers the menu with the preview off.
+      useAlertZeroPreviewAlertAction: (params: UseAlertZeroPreviewAlertActionParams) => {
+        const real = actual.useAlertZeroPreviewAlertAction(params);
+        const items = mockAlertZeroPreviewItems(params);
+        return items ? { alertZeroPreviewActionItems: items } : real;
+      },
+    };
+  }
 );
 
 const mockUseRunAlertWorkflowPanel = jest.fn().mockReturnValue({
@@ -1143,6 +1163,108 @@ describe('<TakeActionButton />', () => {
       fireEvent.click(getByText('Custom'));
 
       expect(mockReportActionClicked).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('AlertZero preview action', () => {
+    const previewItem = {
+      key: 'alertZeroPreviewInvestigateAlert',
+      'data-test-subj': 'alertZeroPreviewInvestigateAlert',
+      name: 'Investigate with AlertZero',
+      onClick: jest.fn(),
+    };
+    const statusItem = { key: 'open', name: 'Mark as open', 'data-test-subj': 'open-alert-status' };
+    const timelineItem = { key: 'timeline', name: 'Investigate in timeline' };
+    const exploreItem = { key: 'explore', name: 'Explore in Security' };
+    const alertHit = createMockHit({
+      'event.kind': 'signal',
+      'kibana.alert.rule.uuid': ['rule-uuid-1'],
+      'host.name': ['test-host'],
+    });
+    const openMenu = (hit: DataTableRecord) => {
+      render(<TakeActionButton {...defaultProps} hit={hit} />);
+      fireEvent.click(screen.getByTestId(FLYOUT_FOOTER_DROPDOWN_BUTTON_TEST_ID));
+    };
+    const menuItems = () => screen.getAllByRole('menuitem').map(({ textContent }) => textContent);
+
+    beforeEach(() => {
+      mockUseAlertsActions.mockReturnValue({ actionItems: [statusItem], panels: [] });
+      mockUseInvestigateInTimeline.mockReturnValue({
+        investigateInTimelineActionItems: [timelineItem],
+      });
+      mockUseExploreActions.mockReturnValue({ exploreActionItems: [exploreItem] });
+    });
+
+    afterEach(() => {
+      mockAlertZeroPreviewItems.mockReset();
+    });
+
+    it('renders the preview item first for a local alert, from the alert already in the flyout', () => {
+      mockAlertZeroPreviewItems.mockReturnValue([previewItem]);
+
+      openMenu(alertHit);
+
+      expect(menuItems()).toEqual([
+        'Investigate with AlertZero',
+        'Mark as open',
+        'Investigate in timeline',
+      ]);
+      expect(mockAlertZeroPreviewItems).toHaveBeenCalledWith(
+        expect.objectContaining({
+          alertId: 'test-id',
+          ecsData: expect.arrayContaining([
+            { field: 'kibana.alert.rule.uuid', value: ['rule-uuid-1'] },
+            { field: 'host.name', value: ['test-host'] },
+          ]),
+          onMenuItemClick: expect.any(Function),
+        })
+      );
+    });
+
+    it('enables Take action for the preview item alone', () => {
+      mockUseAlertsActions.mockReturnValue({ actionItems: [], panels: [] });
+      mockUseInvestigateInTimeline.mockReturnValue({ investigateInTimelineActionItems: [] });
+      mockAlertZeroPreviewItems.mockReturnValue([previewItem]);
+
+      render(<TakeActionButton {...defaultProps} hit={alertHit} />);
+
+      expect(screen.getByTestId(FLYOUT_FOOTER_DROPDOWN_BUTTON_TEST_ID)).not.toBeDisabled();
+    });
+
+    it('does not report the preview item to flyout telemetry', () => {
+      mockAlertZeroPreviewItems.mockReturnValue([previewItem]);
+
+      openMenu(alertHit);
+      fireEvent.click(screen.getByTestId('alertZeroPreviewInvestigateAlert'));
+
+      expect(previewItem.onClick).toHaveBeenCalledTimes(1);
+      expect(mockReportActionClicked).not.toHaveBeenCalled();
+    });
+
+    it('leaves the preview item out of the same flyout in Discover', () => {
+      mockUseIsInSecurityApp.mockReturnValue(false);
+      mockAlertZeroPreviewItems.mockReturnValue([previewItem]);
+
+      openMenu(alertHit);
+
+      expect(menuItems()).toEqual(['Mark as open', 'Explore in Security']);
+    });
+
+    it('leaves the preview item out for a remote alert and for a document that is not an alert', () => {
+      mockAlertZeroPreviewItems.mockReturnValue([previewItem]);
+
+      openMenu(remoteAlertHit);
+      expect(menuItems()).toEqual(['Investigate in timeline']);
+      cleanup();
+
+      openMenu(createMockHit({ 'event.kind': 'event' }));
+      expect(screen.queryByTestId('alertZeroPreviewInvestigateAlert')).not.toBeInTheDocument();
+    });
+
+    it('adds nothing to the menu while the preview is not in use', () => {
+      openMenu(alertHit);
+
+      expect(menuItems()).toEqual(['Mark as open', 'Investigate in timeline']);
     });
   });
 });

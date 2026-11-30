@@ -20,7 +20,10 @@ import { columnPresetActions } from '@kbn/shared-ux-column-presets';
 import type { GetGapsSummaryByRuleIdsResponseBody } from '@kbn/alerting-plugin/common/routes/gaps/apis/get_gaps_summary_by_rule_ids';
 import moment from 'moment';
 import React, { useMemo } from 'react';
-import { getRuleDetailsTabUrl } from '../../../../common/components/link_to/redirect_to_detection_engine';
+import {
+  getEditRuleUrl,
+  getRuleDetailsTabUrl,
+} from '../../../../common/components/link_to/redirect_to_detection_engine';
 import { useUserPrivileges } from '../../../../common/components/user_privileges';
 import { RulesTableEmptyColumnName } from './rules_table_empty_column_name';
 import type { SecurityJob } from '../../../../common/components/ml_popover/types';
@@ -55,6 +58,11 @@ import { MlRuleWarningPopover } from '../ml_rule_warning_popover/ml_rule_warning
 import { getMachineLearningJobId } from '../../../common/helpers';
 import type { TimeRange } from '../../../rule_gaps/types';
 import {
+  ALERTZERO_PREVIEW_BADGE,
+  ALERTZERO_PREVIEW_COLUMN,
+  ALERTZERO_PREVIEW_PAUSED_TOOLTIP,
+  ALERTZERO_PREVIEW_RULE_DISABLED_TOOLTIP,
+  ALERTZERO_PREVIEW_TOOLTIP,
   GAP_STATUS_HEADER,
   GAP_STATUS_IN_PROGRESS_LABEL,
   GAP_STATUS_UNFILLED_LABEL,
@@ -65,6 +73,7 @@ import {
   gapStatusTooltipFilled,
 } from './translations';
 import { RuleDetailTabs } from '../../../rule_details_ui/pages/rule_details/use_rule_details_tabs';
+import { useAlertZeroPreviewSelection } from '../../../rule_creation_ui/pages/rule_editing/use_alertzero_preview_selection';
 
 export type TableColumn = EuiBasicTableColumn<Rule> | EuiTableActionsColumnType<Rule>;
 
@@ -287,6 +296,62 @@ const MODIFIED_COLUMN: TableColumn = {
   truncateText: true,
 };
 
+/** Marks a rule the customer selected in the AlertZero preview and links to its preview settings. */
+export const AlertZeroPreviewBadge = ({
+  id,
+  isPaused,
+  isRuleEnabled,
+}: {
+  id: Rule['id'];
+  isPaused: boolean;
+  isRuleEnabled: boolean;
+}) => (
+  <EuiToolTip
+    content={
+      !isRuleEnabled
+        ? ALERTZERO_PREVIEW_RULE_DISABLED_TOOLTIP
+        : isPaused
+        ? ALERTZERO_PREVIEW_PAUSED_TOOLTIP
+        : ALERTZERO_PREVIEW_TOOLTIP
+    }
+  >
+    <SecuritySolutionLinkAnchor
+      data-test-subj="rulesTableAlertZeroPreviewBadge"
+      deepLinkId={SecurityPageName.rules}
+      path={getEditRuleUrl(id, 'alertZeroPreview=true')}
+    >
+      <EuiBadge color={!isRuleEnabled ? 'hollow' : isPaused ? 'default' : 'success'}>
+        {ALERTZERO_PREVIEW_BADGE}
+      </EuiBadge>
+    </SecuritySolutionLinkAnchor>
+  </EuiToolTip>
+);
+
+/** Returns the development-only AlertZero preview column, or nothing when the preview is not in use. */
+export const useAlertZeroPreviewColumn = (): TableColumn | undefined => {
+  const { isActive, isSelected, isPaused } = useAlertZeroPreviewSelection();
+
+  return useMemo(
+    () =>
+      isActive
+        ? {
+            field: 'id',
+            name: <RulesTableEmptyColumnName name={ALERTZERO_PREVIEW_COLUMN} />,
+            align: 'center',
+            render: (id: Rule['id'], rule: Rule) =>
+              isSelected(id) ? (
+                <AlertZeroPreviewBadge id={id} isPaused={isPaused} isRuleEnabled={rule.enabled} />
+              ) : null,
+            // Hide column visually when no rule on the page is selected
+            minWidth: '0px',
+            maxWidth: '7em',
+            truncateText: true,
+          }
+        : undefined,
+    [isActive, isSelected, isPaused]
+  );
+};
+
 export const LAST_EXECUTION_COLUMN = {
   field: 'execution_summary.last_execution.date',
   name: i18n.COLUMN_LAST_COMPLETE_RUN,
@@ -353,11 +418,13 @@ export const useRulesColumns = ({
     mlJobs,
   });
   const snoozeColumn = useRuleSnoozeColumn();
+  const alertZeroPreviewColumn = useAlertZeroPreviewColumn();
 
   return useMemo(
     () => [
       RULE_NAME_COLUMN,
       MODIFIED_COLUMN,
+      ...(alertZeroPreviewColumn ? [alertZeroPreviewColumn] : []),
       ...(showRelatedIntegrations ? [INTEGRATIONS_COLUMN] : []),
       TAGS_COLUMN,
       {
@@ -409,7 +476,14 @@ export const useRulesColumns = ({
       enabledColumn,
       actionsColumn,
     ],
-    [showRelatedIntegrations, executionStatusColumn, snoozeColumn, enabledColumn, actionsColumn]
+    [
+      alertZeroPreviewColumn,
+      showRelatedIntegrations,
+      executionStatusColumn,
+      snoozeColumn,
+      enabledColumn,
+      actionsColumn,
+    ]
   );
 };
 
@@ -585,11 +659,13 @@ export const useMonitoringColumns = ({
     mlJobs,
   });
   const gapStatusColumn = useGapStatusColumn();
+  const alertZeroPreviewColumn = useAlertZeroPreviewColumn();
 
   return useMemo(
     () => [
       RULE_NAME_COLUMN,
       MODIFIED_COLUMN,
+      ...(alertZeroPreviewColumn ? [alertZeroPreviewColumn] : []),
       ...(showRelatedIntegrations ? [INTEGRATIONS_COLUMN] : []),
       TAGS_COLUMN,
       INDEXING_DURATION_COLUMN,
@@ -601,6 +677,13 @@ export const useMonitoringColumns = ({
       enabledColumn,
       actionsColumn,
     ],
-    [actionsColumn, enabledColumn, executionStatusColumn, showRelatedIntegrations, gapStatusColumn]
+    [
+      actionsColumn,
+      alertZeroPreviewColumn,
+      enabledColumn,
+      executionStatusColumn,
+      showRelatedIntegrations,
+      gapStatusColumn,
+    ]
   );
 };
