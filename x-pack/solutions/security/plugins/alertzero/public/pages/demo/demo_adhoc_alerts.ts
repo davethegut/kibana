@@ -53,6 +53,39 @@ export const DEMO_OPEN_ALERTS: readonly DemoOpenAlert[] = sampleAlerts.map((aler
   rule: DEMO_DETECTION_RULES.find(({ id }) => id === alert.ruleId)?.label ?? alert.ruleId,
 }));
 
+const severityRank: Record<DemoOpenAlertSeverity, number> = {
+  low: 0,
+  medium: 1,
+  high: 2,
+  critical: 3,
+};
+
+export interface DemoOpenAlertSort {
+  field: 'severity' | 'minutesAgo';
+  direction: 'asc' | 'desc';
+}
+
+/** Highest severity first, then newest, which is how the open alerts are first shown. */
+export const DEFAULT_DEMO_OPEN_ALERT_SORT: DemoOpenAlertSort = {
+  field: 'severity',
+  direction: 'desc',
+};
+
+/** Sorts open alerts. On the created column, descending means newest first. Ties fall back to newest first. */
+export const sortDemoOpenAlerts = (
+  alerts: readonly DemoOpenAlert[],
+  { field, direction }: DemoOpenAlertSort
+): DemoOpenAlert[] => {
+  const sign = direction === 'desc' ? -1 : 1;
+  return [...alerts].sort((a, b) => {
+    const primary =
+      field === 'severity'
+        ? (severityRank[a.severity] - severityRank[b.severity]) * sign
+        : (b.minutesAgo - a.minutesAgo) * sign;
+    return primary !== 0 ? primary : a.minutesAgo - b.minutesAgo;
+  });
+};
+
 /** Namespaces the alerts the customer chose to investigate to the current Kibana space. */
 export const getAdhocAlertsStorageKey = (basePath: string): string =>
   `kbn:alertzero:configuration-preview-next:adhoc-alerts:v1:${basePath}`;

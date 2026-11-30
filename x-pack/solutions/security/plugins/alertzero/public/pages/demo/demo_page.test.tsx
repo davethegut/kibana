@@ -236,24 +236,29 @@ describe('DemoPage open alerts', () => {
     jest.clearAllMocks();
   });
 
-  it('investigates only the alert picked and selects no rule', async () => {
+  it('goes straight to the investigation, investigating only the alert picked and no rule', async () => {
     renderPage('/poc');
 
     await investigate('alert-1');
 
+    expect(pageTitle()).toHaveTextContent('Suspicious PowerShell on ws-014');
+    expect(readAdhocAlertIds(window.localStorage, BASE_PATH)).toEqual(['alert-1']);
+    expect(savedRuleIds()).toEqual([]);
+
+    await userEvent.click(screen.getByText('All investigations'));
+    await userEvent.click(screen.getByTestId('alertZeroPocInvestigateOpenAlert'));
     expect(screen.getByTestId('alertZeroPocOpenAlertStatus-alert-1')).toHaveTextContent(
       'Needs your review'
     );
     expect(screen.getAllByRole('button', { name: /^Investigate with AlertZero/ })).toHaveLength(5);
-    expect(readAdhocAlertIds(window.localStorage, BASE_PATH)).toEqual(['alert-1']);
-    expect(savedRuleIds()).toEqual([]);
+    await viewInvestigation('alert-1');
+    expect(pageTitle()).toHaveTextContent('Suspicious PowerShell on ws-014');
   });
 
   it('opens the investigation, then lists it as started by the customer with rules still to choose', async () => {
     renderPage('/poc');
 
     await investigate('alert-1');
-    await viewInvestigation('alert-1');
     expect(pageTitle()).toHaveTextContent('Suspicious PowerShell on ws-014');
 
     await userEvent.click(screen.getByText('All investigations'));
@@ -277,14 +282,134 @@ describe('DemoPage open alerts', () => {
     renderPage('/poc');
 
     await investigate('alert-4');
-    expect(screen.getByTestId('alertZeroPocOpenAlertStatus-alert-4')).toHaveTextContent(
-      'In progress'
-    );
-    await viewInvestigation('alert-4');
 
     expect(pageTitle()).toHaveTextContent('Encoded PowerShell Command on ws-022');
     expect(screen.getByText(/This preview has no prepared result for it\./)).toBeInTheDocument();
     expect(screen.queryByText('Show sample analysis results')).not.toBeInTheDocument();
+
+    await userEvent.click(screen.getByText('All investigations'));
+    await userEvent.click(screen.getByTestId('alertZeroPocInvestigateOpenAlert'));
+    expect(screen.getByTestId('alertZeroPocOpenAlertStatus-alert-4')).toHaveTextContent(
+      'In progress'
+    );
+  });
+
+  describe('offering the rule after a one-off investigation', () => {
+    const acceptOffer = () => userEvent.click(screen.getByTestId('alertZeroPocRuleOfferAccept'));
+    const openFromList = (title: string) => userEvent.click(screen.getByText(title));
+
+    it('offers automatic investigation for that alert\u2019s rule, and adds only that rule', async () => {
+      renderPage('/poc');
+      await investigate('alert-1');
+
+      expect(screen.getByTestId('alertZeroPocRuleOffer')).toHaveTextContent(
+        'AlertZero would investigate each new alert from "Suspicious PowerShell activity" as it arrives.'
+      );
+      expect(savedRuleIds()).toEqual([]);
+
+      await acceptOffer();
+
+      expect(savedRuleIds()).toEqual(['endpoint']);
+      expect(readAlertZeroPreviewState(window.localStorage, BASE_PATH)?.scope.enabled).toBe(true);
+      expect(screen.queryByTestId('alertZeroPocRuleOffer')).not.toBeInTheDocument();
+      expect(screen.getByTestId('alertZeroPocRuleOfferAccepted')).toHaveTextContent(
+        'AlertZero now investigates new alerts from this rule'
+      );
+      // A first selection ends first run, so today's rules are not reported as new.
+      expect(readReviewedRuleIds(window.localStorage, BASE_PATH)).toHaveLength(
+        DEMO_DETECTION_RULES.length
+      );
+    });
+
+    it('leads from the confirmation to Configuration', async () => {
+      renderPage('/poc');
+      await investigate('alert-2');
+      await acceptOffer();
+
+      await userEvent.click(
+        within(screen.getByTestId('alertZeroPocRuleOfferAccepted')).getByRole('button', {
+          name: 'Manage in Configuration',
+        })
+      );
+
+      expect(screen.getByTestId('location')).toHaveTextContent(
+        '/watches/configuration-preview-next'
+      );
+    });
+
+    it('keeps other selected rules and does not resume a paused selection', async () => {
+      writeAlertZeroPreviewState(window.localStorage, BASE_PATH, {
+        ...createAlertZeroPreviewState(),
+        scope: {
+          enabled: false,
+          mode: 'selected',
+          ruleIds: ['cloud'],
+          excludeBuildingBlocks: false,
+        },
+        rules: [...DEMO_DETECTION_RULES],
+      });
+      window.localStorage.setItem(getAdhocAlertsStorageKey(BASE_PATH), '["alert-1"]');
+      renderPage('/poc');
+      await openFromList('Suspicious PowerShell on ws-014');
+
+      await acceptOffer();
+
+      expect(savedRuleIds()).toEqual(['cloud', 'endpoint']);
+      expect(readAlertZeroPreviewState(window.localStorage, BASE_PATH)?.scope.enabled).toBe(false);
+      expect(screen.getByTestId('alertZeroPocRuleOfferAccepted')).toHaveTextContent(
+        'This rule is selected, but AlertZero is paused'
+      );
+    });
+
+    it('keeps AlertZero paused when it was paused with no rules selected', async () => {
+      writeAlertZeroPreviewState(window.localStorage, BASE_PATH, {
+        ...createAlertZeroPreviewState(),
+        scope: { enabled: false, mode: 'selected', ruleIds: [], excludeBuildingBlocks: false },
+        rules: [...DEMO_DETECTION_RULES],
+      });
+      renderPage('/poc');
+      await investigate('alert-1');
+
+      expect(screen.getByTestId('alertZeroPocRuleOffer')).toHaveTextContent('AlertZero is paused.');
+      await acceptOffer();
+
+      expect(savedRuleIds()).toEqual(['endpoint']);
+      expect(readAlertZeroPreviewState(window.localStorage, BASE_PATH)?.scope.enabled).toBe(false);
+      expect(screen.getByTestId('alertZeroPocRuleOfferAccepted')).toHaveTextContent(
+        'This rule is selected, but AlertZero is paused'
+      );
+    });
+
+    it('offers the rule behind an alert that has no prepared sample', async () => {
+      renderPage('/poc');
+      await investigate('alert-4');
+
+      await acceptOffer();
+
+      expect(savedRuleIds()).toEqual(['sample-windows-1']);
+    });
+
+    it('makes no offer when the rule is already selected', async () => {
+      saveSelection(['endpoint']);
+      window.localStorage.setItem(getAdhocAlertsStorageKey(BASE_PATH), '["alert-1"]');
+      renderPage('/poc');
+
+      await openFromList('Suspicious PowerShell on ws-014');
+
+      expect(pageTitle()).toHaveTextContent('Suspicious PowerShell on ws-014');
+      expect(screen.queryByTestId('alertZeroPocRuleOffer')).not.toBeInTheDocument();
+      expect(screen.queryByTestId('alertZeroPocRuleOfferAccepted')).not.toBeInTheDocument();
+    });
+
+    it('makes no offer on an investigation the customer did not start', async () => {
+      saveSelection(['identity']);
+      renderPage('/poc');
+
+      await openFromList('Service sign-in matches an expected job');
+
+      expect(screen.getByText('All investigations')).toBeInTheDocument();
+      expect(screen.queryByTestId('alertZeroPocRuleOffer')).not.toBeInTheDocument();
+    });
   });
 
   it('returns to the started investigations on the next visit, and clears them on Reset', async () => {

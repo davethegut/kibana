@@ -5,7 +5,7 @@
  * 2.0.
  */
 
-import React from 'react';
+import React, { useState } from 'react';
 import {
   EuiBadge,
   EuiBasicTable,
@@ -22,7 +22,8 @@ import {
 import type { EuiBasicTableColumn } from '@elastic/eui';
 import { i18n } from '@kbn/i18n';
 import { AiButton } from '@kbn/ui-ai-components';
-import type { DemoOpenAlert, DemoOpenAlertSeverity } from './demo_adhoc_alerts';
+import { DEFAULT_DEMO_OPEN_ALERT_SORT, sortDemoOpenAlerts } from './demo_adhoc_alerts';
+import type { DemoOpenAlert, DemoOpenAlertSeverity, DemoOpenAlertSort } from './demo_adhoc_alerts';
 
 const copy = {
   title: i18n.translate('xpack.alertzero.poc.openAlerts.title', {
@@ -48,7 +49,7 @@ const copy = {
   }),
   note: i18n.translate('xpack.alertzero.poc.openAlerts.note', {
     defaultMessage:
-      'Sample alerts. Investigations use the recommended models unless you change them in Configuration.',
+      'The latest open alerts in this sample. Investigations use the recommended models unless you change them in Configuration.',
   }),
   automaticTitle: i18n.translate('xpack.alertzero.poc.openAlerts.automaticTitle', {
     defaultMessage: 'Investigate new alerts as they arrive',
@@ -119,6 +120,7 @@ export const DemoOpenAlerts: React.FC<DemoOpenAlertsProps> = ({
   onChooseRules,
 }) => {
   const hasInvestigated = alerts.some(({ id }) => statuses[id] !== undefined);
+  const [sort, setSort] = useState<DemoOpenAlertSort>(DEFAULT_DEMO_OPEN_ALERT_SORT);
   const columns: Array<EuiBasicTableColumn<DemoOpenAlert>> = [
     {
       name: copy.alert,
@@ -132,16 +134,20 @@ export const DemoOpenAlerts: React.FC<DemoOpenAlertsProps> = ({
       ),
     },
     {
+      field: 'severity',
       name: copy.severity,
-      width: '120px',
-      render: ({ severity }: DemoOpenAlert) => (
+      width: '130px',
+      sortable: true,
+      render: (severity: DemoOpenAlertSeverity) => (
         <EuiHealth color={severities[severity].color}>{severities[severity].label}</EuiHealth>
       ),
     },
     {
+      field: 'minutesAgo',
       name: copy.created,
-      width: '140px',
-      render: ({ minutesAgo }: DemoOpenAlert) => getCreatedLabel(minutesAgo),
+      width: '150px',
+      sortable: true,
+      render: (minutesAgo: number) => getCreatedLabel(minutesAgo),
     },
     {
       name: copy.action,
@@ -212,7 +218,11 @@ export const DemoOpenAlerts: React.FC<DemoOpenAlertsProps> = ({
           <EuiSpacer size="m" />
           <EuiBasicTable<DemoOpenAlert>
             tableCaption={copy.title}
-            items={[...alerts]}
+            items={sortDemoOpenAlerts(alerts, sort)}
+            sorting={{ sort }}
+            onChange={({ sort: nextSort }) => {
+              if (nextSort) setSort(nextSort as DemoOpenAlertSort);
+            }}
             itemId="id"
             columns={columns}
             rowProps={({ id }) => ({ 'data-test-subj': `alertZeroPocOpenAlert-${id}` })}

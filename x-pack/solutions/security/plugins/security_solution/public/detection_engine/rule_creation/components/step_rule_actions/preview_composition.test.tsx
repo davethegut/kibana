@@ -56,7 +56,9 @@ describe('StepRuleActions preview composition', () => {
             form={{} as FormHook<ActionsStepRule>}
             isLoading={false}
             ruleInterval="5m"
-            beforeActions={<button type="button">{'Investigate with AlertZero'}</button>}
+            beforeActions={
+              <button type="button">{'Investigate automatically with AlertZero'}</button>
+            }
             actionsDisabled={actionsDisabled}
           />
         </EuiProvider>
@@ -65,7 +67,9 @@ describe('StepRuleActions preview composition', () => {
 
   it('keeps the preview control interactive while disabling stock mutation controls', () => {
     renderActions(true);
-    expect(screen.getByRole('button', { name: 'Investigate with AlertZero' })).toBeEnabled();
+    expect(
+      screen.getByRole('button', { name: 'Investigate automatically with AlertZero' })
+    ).toBeEnabled();
     expect(screen.getByRole('button', { name: 'Existing notification' })).toBeDisabled();
     expect(screen.getByRole('button', { name: 'Existing response' })).toBeDisabled();
   });

@@ -6,9 +6,11 @@
  */
 
 import {
+  DEFAULT_DEMO_OPEN_ALERT_SORT,
   DEMO_OPEN_ALERTS,
   getAdhocAlertsStorageKey,
   readAdhocAlertIds,
+  sortDemoOpenAlerts,
   writeAdhocAlertIds,
 } from './demo_adhoc_alerts';
 import { DEMO_DETECTION_RULES } from './demo_detection_rules';
@@ -25,6 +27,39 @@ describe('demo ad hoc alerts', () => {
       expect(catalogRule).toMatchObject({ enabled: true, label: rule });
     }
     expect(new Set(DEMO_OPEN_ALERTS.map(({ id }) => id)).size).toBe(DEMO_OPEN_ALERTS.length);
+  });
+
+  describe('sorting', () => {
+    const ids = (field: 'severity' | 'minutesAgo', direction: 'asc' | 'desc') =>
+      sortDemoOpenAlerts(DEMO_OPEN_ALERTS, { field, direction }).map(({ id }) => id);
+
+    it('shows the highest severity first by default, newest first within a severity', () => {
+      expect(
+        sortDemoOpenAlerts(DEMO_OPEN_ALERTS, DEFAULT_DEMO_OPEN_ALERT_SORT).map(({ id }) => id)
+      ).toEqual(['alert-1', 'alert-2', 'alert-4', 'alert-3', 'alert-5', 'alert-6']);
+    });
+
+    it('reverses severity while still breaking ties newest first', () => {
+      expect(ids('severity', 'asc')).toEqual([
+        'alert-3',
+        'alert-5',
+        'alert-6',
+        'alert-2',
+        'alert-4',
+        'alert-1',
+      ]);
+    });
+
+    it('treats descending on the created column as newest first', () => {
+      expect(ids('minutesAgo', 'desc')).toEqual(DEMO_OPEN_ALERTS.map(({ id }) => id));
+      expect(ids('minutesAgo', 'asc')).toEqual(DEMO_OPEN_ALERTS.map(({ id }) => id).reverse());
+    });
+
+    it('leaves the sample list itself in its original order', () => {
+      const before = DEMO_OPEN_ALERTS.map(({ id }) => id);
+      sortDemoOpenAlerts(DEMO_OPEN_ALERTS, { field: 'severity', direction: 'asc' });
+      expect(DEMO_OPEN_ALERTS.map(({ id }) => id)).toEqual(before);
+    });
   });
 
   it('keeps the started investigations of each space apart', () => {

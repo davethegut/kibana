@@ -48,6 +48,28 @@ describe('DemoOpenAlerts', () => {
     expect(row('alert-6').getByText('2 hours ago')).toBeInTheDocument();
   });
 
+  it('shows the highest severity first, and re-sorts by severity or by when the alert was created', async () => {
+    renderOpenAlerts();
+    const order = () =>
+      screen
+        .getAllByRole('row')
+        .slice(1)
+        .map((element) =>
+          element.getAttribute('data-test-subj')?.replace('alertZeroPocOpenAlert-', '')
+        );
+
+    expect(order()).toEqual(['alert-1', 'alert-2', 'alert-4', 'alert-3', 'alert-5', 'alert-6']);
+
+    await userEvent.click(screen.getByRole('button', { name: /Created/ }));
+    expect(order()[0]).toBe('alert-6');
+
+    await userEvent.click(screen.getByRole('button', { name: /Created/ }));
+    expect(order()).toEqual(['alert-1', 'alert-2', 'alert-3', 'alert-4', 'alert-5', 'alert-6']);
+
+    await userEvent.click(screen.getByRole('button', { name: /Severity/ }));
+    expect(order()[0]).toBe('alert-3');
+  });
+
   it('offers one investigation per alert and starts only the one picked', async () => {
     const { onInvestigate } = renderOpenAlerts();
 

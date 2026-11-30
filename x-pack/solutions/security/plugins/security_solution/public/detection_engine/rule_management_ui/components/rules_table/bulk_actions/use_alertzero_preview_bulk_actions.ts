@@ -25,10 +25,10 @@ const ALERTZERO_CONFIGURATION_PATH = '/app/alertzero/watches/configuration-previ
 const copy = {
   investigate: i18n.translate(
     'xpack.securitySolution.detectionEngine.rules.alertZeroPreview.investigate',
-    { defaultMessage: 'Investigate with AlertZero' }
+    { defaultMessage: 'Investigate automatically with AlertZero' }
   ),
   stop: i18n.translate('xpack.securitySolution.detectionEngine.rules.alertZeroPreview.stop', {
-    defaultMessage: 'Stop investigating with AlertZero',
+    defaultMessage: 'Stop investigating automatically with AlertZero',
   }),
   pageOnly: i18n.translate(
     'xpack.securitySolution.detectionEngine.rules.alertZeroPreview.pageOnly',

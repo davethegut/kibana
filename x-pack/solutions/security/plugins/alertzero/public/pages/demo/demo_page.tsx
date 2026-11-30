@@ -42,9 +42,14 @@ import {
 import type { DemoAlertInvestigationRule } from './demo_alert_investigation';
 import { DEMO_DETECTION_RULES } from './demo_detection_rules';
 import { createDefaultDemoModelAssignments } from './demo_model_picker';
-import { DEMO_ALERTZERO_BEHAVIOR } from './demo_configuration_next';
+import { DEMO_ALERTZERO_BEHAVIOR, getDemoSelectionSummary } from './demo_configuration_next';
 import { DemoSetupNext, hasSelectedDemoRules, mergeDemoRuleIds } from './demo_setup_next';
-import { getReviewedRulesStorageKey, writeReviewedRuleIds } from './demo_reviewed_rules';
+import {
+  getReviewedRulesStorageKey,
+  readReviewedRuleIds,
+  writeReviewedRuleIds,
+} from './demo_reviewed_rules';
+import { DemoRuleOffer } from './demo_rule_offer';
 import { DemoOpenAlerts } from './demo_open_alerts';
 import type { DemoOpenAlertStatus } from './demo_open_alerts';
 import {
@@ -450,6 +455,7 @@ export const DemoPage: React.FC = () => {
   );
   const [resetCount, setResetCount] = useState(0);
   const [hasSetupDraft, setHasSetupDraft] = useState(false);
+  const [acceptedRuleId, setAcceptedRuleId] = useState<string>();
   const isSetupView = !isConfigurationPreview && view === 'setup';
   // Rule and model choices in setup are saved only by Start, so leaving asks first.
   useUnsavedChangesPrompt({
@@ -613,6 +619,7 @@ export const DemoPage: React.FC = () => {
       // Without storage access there is no reviewed-rule baseline or started investigation to clear.
     }
     setAdhocAlertIds([]);
+    setAcceptedRuleId(undefined);
     setView('try');
     const emptySetup = {
       ...initialSetup,
@@ -673,15 +680,66 @@ export const DemoPage: React.FC = () => {
     setSelectedId(id);
     setContextDraft(setup.context);
     setContextSaved(false);
+    setAcceptedRuleId(undefined);
     setView('detail');
   };
+  // Picking an alert starts its investigation and goes straight to it.
   const investigateAlert = (alertId: string) => {
-    if (adhocAlertIds.includes(alertId)) return;
-    const next = [...adhocAlertIds, alertId];
-    setAdhocAlertIds(next);
-    if (!writeAdhocAlertIds(window.localStorage, basePath, next)) {
-      notifications.toasts.addDanger(copy.adhocStorageFailed);
+    const investigation = getAdhocInvestigation(alertId);
+    if (!investigation) return;
+    if (!adhocAlertIds.includes(alertId)) {
+      const next = [...adhocAlertIds, alertId];
+      setAdhocAlertIds(next);
+      if (!writeAdhocAlertIds(window.localStorage, basePath, next)) {
+        notifications.toasts.addDanger(copy.adhocStorageFailed);
+      }
     }
+    openInvestigation(investigation.id);
+  };
+  // The alert the customer picked that opened the investigation on screen, when there is one.
+  const selectedAlert = DEMO_OPEN_ALERTS.find(
+    ({ id }) => adhocAlertIds.includes(id) && getAdhocInvestigation(id)?.id === selected.id
+  );
+  const selectedAlertRule = availableInvestigationRules.find(
+    ({ id }) => id === selectedAlert?.ruleId
+  );
+  const selectedScope = getDemoSelectionSummary(savedScope, availableInvestigationRules).scope;
+  const ruleOfferState =
+    !selectedAlertRule || !selectedAlertRule.enabled
+      ? undefined
+      : !selectedScope.ruleIds.includes(selectedAlertRule.id)
+      ? ('offer' as const)
+      : acceptedRuleId !== selectedAlertRule.id
+      ? undefined
+      : selectedScope.enabled
+      ? ('accepted' as const)
+      : ('acceptedPaused' as const);
+  /** Adds only this rule to the saved selection. A paused selection stays paused. */
+  const investigateRuleAutomatically = (ruleId: string) => {
+    const latest = readAlertZeroPreviewState(window.localStorage, basePath)?.scope ?? savedScope;
+    const base = getDemoSelectionSummary(latest, availableInvestigationRules).scope;
+    if (!base.ruleIds.includes(ruleId)) {
+      const next = {
+        ...setup,
+        alertInvestigation: {
+          ...base,
+          mode: 'selected' as const,
+          ruleIds: [...base.ruleIds, ruleId],
+          enabled: base.enabled,
+        },
+      };
+      if (!savePreview(next)) return;
+      // A first selection ends first run, so Configuration does not report today's rules as new.
+      if (readReviewedRuleIds(window.localStorage, basePath) === undefined) {
+        writeReviewedRuleIds(
+          window.localStorage,
+          basePath,
+          availableInvestigationRules.map(({ id }) => id)
+        );
+      }
+      setSetup(next);
+    }
+    setAcceptedRuleId(ruleId);
   };
   const alertStatuses = Object.fromEntries(
     adhocAlertIds.flatMap((alertId): Array<[string, DemoOpenAlertStatus]> => {
@@ -1046,6 +1104,18 @@ export const DemoPage: React.FC = () => {
               )}
             </EuiPanel>
             <EuiSpacer size="m" />
+            {ruleOfferState && selectedAlertRule ? (
+              <>
+                <DemoRuleOffer
+                  ruleLabel={selectedAlertRule.label}
+                  state={ruleOfferState}
+                  paused={!selectedScope.enabled}
+                  onAccept={() => investigateRuleAutomatically(selectedAlertRule.id)}
+                  onManage={() => history.push(CONFIGURATION_PATH, { setup, view: 'home' })}
+                />
+                <EuiSpacer size="m" />
+              </>
+            ) : null}
             {selected.id === 'endpoint' && stage === 'collection' && (
               <EuiPanel hasBorder hasShadow={false} paddingSize="l">
                 <EuiTitle size="s">

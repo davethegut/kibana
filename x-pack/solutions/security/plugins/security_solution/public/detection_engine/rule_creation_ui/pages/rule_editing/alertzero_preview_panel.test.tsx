@@ -91,7 +91,7 @@ describe('AlertZeroPreviewPanel', () => {
       // The unsaved switch alone does not change what the rule says about itself.
       renderPanel({ included: true });
       expect(
-        screen.getByRole('heading', { name: 'Investigate with AlertZero' })
+        screen.getByRole('heading', { name: 'Investigate automatically with AlertZero' })
       ).toBeInTheDocument();
       expect(screen.getByRole('button', { name: 'Set up' })).toBeInTheDocument();
       expect(screen.queryByTestId('alertZeroRulePreviewStatus')).not.toBeInTheDocument();

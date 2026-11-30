@@ -84,7 +84,7 @@ export const AlertZeroPreviewPanel: React.FC<AlertZeroPreviewPanelProps> = ({
                     ) : (
                       <FormattedMessage
                         id="xpack.securitySolution.ruleEdit.alertZeroPreview.title"
-                        defaultMessage="Investigate with AlertZero"
+                        defaultMessage="Investigate automatically with AlertZero"
                       />
                     )}
                   </h4>
